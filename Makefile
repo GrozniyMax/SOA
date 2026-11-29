@@ -4,7 +4,7 @@ GRADLE = ./gradlew
 # Фронт ходит на API same-origin через nginx-проксирование — пути относительные.
 VITE_ENV = VITE_MOVIE_API=/movie-service VITE_OSCAR_API=/oscar
 
-.PHONY: all build certs env up down restart logs ps test test-infra config-sync clean purge
+.PHONY: all build certs env up down restart logs logs-files ps test test-infra scale check-replicas config-sync clean purge
 
 all: build up
 
@@ -22,12 +22,20 @@ env:
 	@test -f deploy/.env || cp deploy/.env.example deploy/.env
 
 ## up: поднять стек (env + сертификаты обязательны, jar-ы должны быть собраны)
-up: env
+up: check-replicas
 	@if [ ! -f $(CERTS_DIR)/gateway.p12 ]; then \
 		echo "Нет $(CERTS_DIR)/gateway.p12 — сначала выполните: make certs"; \
 		exit 1; \
 	fi
-	$(COMPOSE) up -d --build
+	$(COMPOSE) up -d --build --remove-orphans
+
+## check-replicas: проверить ёмкость HAProxy до изменения числа контейнеров
+check-replicas: env
+	$(COMPOSE) config --format json | python3 deploy/check-replicas.py
+
+## scale: применить *_REPLICAS из deploy/.env без пересборки и перезапуска прокси
+scale: check-replicas
+	$(COMPOSE) up -d --no-deps --no-build haproxy movie oscar gateway
 
 ## config-sync: обновить Consul KV из deploy/consul/config/*.yml
 config-sync: env
@@ -41,6 +49,10 @@ restart:
 
 logs:
 	$(COMPOSE) logs -f --tail=100
+
+## logs-files: следить за bind-mount логами на хосте
+logs-files:
+	tail -n 100 -F deploy/logs/*/*.log
 
 ps:
 	$(COMPOSE) ps

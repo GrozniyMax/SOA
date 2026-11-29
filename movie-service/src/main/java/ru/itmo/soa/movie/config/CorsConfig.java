@@ -23,6 +23,7 @@ public class CorsConfig implements WebMvcConfigurer {
                 .allowedOrigins(props.getAllowedOrigins().toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
-                .exposedHeaders(HttpHeaders.LOCATION);
+                .exposedHeaders(HttpHeaders.LOCATION, "X-Instance", "X-Movie-Instance",
+                        "X-Oscar-Instance", "X-Gateway-Instance");
     }
 }

@@ -11,11 +11,14 @@ spring:
   cloud:
     consul:
       discovery:
-        instance-id: ${spring.application.name}-${instance.id}
+        instance-id: ${instance.id}
         prefer-ip-address: true
         query-passing: true
         fail-fast: ${CONSUL_DISCOVERY_FAIL_FAST:false}
         health-check-path: ${server.servlet.context-path}/actuator/health
+        health-check-headers:
+          X-Consul-Check-Instance:
+            - ${spring.cloud.consul.discovery.instance-id}
         health-check-interval: 5s
         health-check-timeout: 3s
         health-check-critical-timeout: 2m
@@ -32,7 +35,7 @@ server:
     context-path: /oscar
 
 instance:
-  id: ${INSTANCE_ID:1}
+  id: ${spring.application.name}-${INSTANCE_ID:${HOSTNAME:${spring.cloud.client.hostname}}}-${server.port}
 
 # По умолчанию Feign ищет movie-service в Consul. Явный URL нужен для локального запуска.
 movie:

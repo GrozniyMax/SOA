@@ -16,6 +16,9 @@ spring:
         query-passing: true
         fail-fast: ${CONSUL_DISCOVERY_FAIL_FAST:false}
         health-check-path: ${server.servlet.context-path}/actuator/health
+        health-check-headers:
+          X-Consul-Check-Instance:
+            - ${spring.cloud.consul.discovery.instance-id}
         health-check-interval: 5s
         health-check-timeout: 3s
         health-check-critical-timeout: 2m

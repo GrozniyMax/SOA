@@ -1,67 +1,49 @@
-"""Балансировка и обнаружение экземпляров Oscar через Consul DNS."""
+"""Балансировка динамического набора реплик Oscar через Consul DNS."""
 
-import os
-import subprocess
-import time
+import json
 from urllib.parse import quote
 
 import pytest
-from requests import RequestException
+
+from cluster import containers, instances, run, wait_instances, wait_routing
 
 pytestmark = pytest.mark.usefixtures("stack_ready")
 
-COMPOSE = ["docker", "compose", "-f", "deploy/docker-compose.yml", "--env-file", "deploy/.env"]
 
-
-def test_haproxy_roundrobin_both_instances(session, gateway_url):
-    _wait_for_routing(session, gateway_url, {"1", "2"})
-
-
-def _wait_for_routing(session, gateway_url, expected):
-    deadline = time.monotonic() + 90
-    while time.monotonic() < deadline:
-        try:
-            responses = [
-                session.get(f"{gateway_url}/oscar/operators/losers", timeout=5)
-                for _ in range(6)
-            ]
-            observed = {(response.status_code, response.headers.get("X-Instance")) for response in responses}
-            if observed == {(200, instance) for instance in expected}:
-                return
-        except RequestException as error:
-            observed = str(error)
-        time.sleep(2)
-    pytest.fail(f"Ожидались инстансы {expected}, последние ответы: {observed}")
+def test_haproxy_roundrobin_all_instances(session, consul_url, gateway_url):
+    expected = {service["ID"] for service in instances(session, consul_url, "oscar-service")}
+    wait_routing(session, f"{gateway_url}/oscar/operators/losers", expected)
 
 
 def test_haproxy_follows_consul_maintenance(session, consul_url, gateway_url):
-    """Consul maintenance выводит экземпляр из HAProxy, пока контейнер продолжает работать."""
-    _wait_for_routing(session, gateway_url, {"1", "2"})
-    instance = quote("oscar-service-2", safe="")
-    status_url = f"{consul_url}/v1/agent/service/maintenance/{instance}"
+    expected = {service["ID"] for service in instances(session, consul_url, "oscar-service")}
+    if len(expected) < 2:
+        pytest.skip("Maintenance требует минимум две реплики Oscar")
+    instance = sorted(expected)[-1]
+    status_url = f"{consul_url}/v1/agent/service/maintenance/{quote(instance, safe='')}"
     try:
         response = session.put(status_url, params={"enable": "true", "reason": "infra test"}, timeout=5)
         response.raise_for_status()
-        _wait_for_routing(session, gateway_url, {"1"})
+        wait_routing(session, f"{gateway_url}/oscar/operators/losers", expected - {instance})
     finally:
         response = session.put(status_url, params={"enable": "false"}, timeout=5)
         response.raise_for_status()
-    _wait_for_routing(session, gateway_url, {"1", "2"})
+    wait_routing(session, f"{gateway_url}/oscar/operators/losers", expected)
 
 
-def _compose(*args):
-    subprocess.run(
-        COMPOSE + list(args), check=True, capture_output=True, timeout=120,
-        cwd=os.path.join(os.path.dirname(__file__), "..", ".."),
-    )
-
-
-def test_haproxy_failover_single_instance(session, gateway_url):
-    """Остановка одного инстанса oscar не роняет сервис: HAProxy выводит
-    его из ротации по health-check, второй инстанс продолжает отвечать."""
+def test_haproxy_failover_single_instance(session, consul_url, gateway_url):
+    services = instances(session, consul_url, "oscar-service")
+    if len(services) < 2:
+        pytest.skip("Failover требует минимум две реплики Oscar")
+    container = sorted(containers("oscar"))[0]
+    networks = json.loads(run("docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", container))
+    addresses = {network["IPAddress"] for network in networks.values()}
+    instance = next(service["ID"] for service in services if service["Address"] in addresses)
+    expected = {service["ID"] for service in services}
     try:
-        _compose("stop", "oscar-2")
-        _wait_for_routing(session, gateway_url, {"1"})
+        run("docker", "stop", container)
+        wait_routing(session, f"{gateway_url}/oscar/operators/losers", expected - {instance})
     finally:
-        _compose("start", "oscar-2")
-    _wait_for_routing(session, gateway_url, {"1", "2"})
+        run("docker", "start", container)
+    wait_instances(session, consul_url, "oscar-service", len(expected))
+    wait_routing(session, f"{gateway_url}/oscar/operators/losers", expected)

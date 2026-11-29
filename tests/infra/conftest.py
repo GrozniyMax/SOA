@@ -12,6 +12,8 @@ import pytest
 import requests
 import urllib3
 
+from cluster import SERVICES, configured_replicas, wait_instances
+
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 GATEWAY_URL = os.environ.get("GATEWAY_URL", "https://localhost:8443")
@@ -61,26 +63,16 @@ def wait_for(url, timeout=120, poll_interval=3, session=None):
 
 
 @pytest.fixture(scope="session")
-def stack_ready(session, consul_url, gateway_url):
-    """Ждём passing-инстансы, загрузку KV и рабочие маршруты через gateway."""
-    deadline = time.monotonic() + 180
-    expected = {"movie-service": 1, "oscar-service": 2, "api-gateway": 1}
-    observed = {}
-    while time.monotonic() < deadline:
-        try:
-            for name in expected:
-                response = session.get(
-                    f"{consul_url}/v1/health/service/{name}",
-                    params={"passing": "true"}, timeout=5,
-                )
-                response.raise_for_status()
-                observed[name] = len(response.json())
-            if all(observed[name] >= count for name, count in expected.items()):
-                break
-        except requests.RequestException:
-            pass
-        time.sleep(2)
-    else:
-        pytest.fail(f"Нет здоровых экземпляров Consul за 180s: {observed}")
+def replica_counts():
+    return configured_replicas()
+
+
+@pytest.fixture(scope="session")
+def stack_ready(session, consul_url, gateway_url, replica_counts):
+    """Число ожидаемых экземпляров берём из deploy.replicas текущего Compose."""
+    if any(count == 0 for count in replica_counts.values()):
+        pytest.skip("API-тесты требуют хотя бы одну реплику каждого приложения")
+    for name, service in SERVICES.items():
+        wait_instances(session, consul_url, service, replica_counts[name])
     for path in ("/movie-service/movies/genres", "/oscar/operators/losers"):
         wait_for(f"{gateway_url}{path}", timeout=120, session=session)

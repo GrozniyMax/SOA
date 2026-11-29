@@ -1,5 +1,10 @@
 # Общий конфиг из Consul KV: config/application/data.
+server:
+  shutdown: graceful
+
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   jpa:
     hibernate:
       ddl-auto: ${JPA_DDL_AUTO:update}
@@ -8,6 +13,7 @@ spring:
 # Видно через actuator/info: помогает проверить загрузку именно из KV.
 info:
   config-source: consul-kv
+  instance-id: ${spring.cloud.consul.discovery.instance-id}
 
 management:
   endpoints:

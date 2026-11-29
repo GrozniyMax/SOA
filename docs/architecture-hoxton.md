@@ -9,7 +9,7 @@ Java 11: Movie, Oscar и API Gateway. Consul отвечает за service disco
 ```text
 Браузер / API → Nginx HTTPS :8444 / :8443 → Gateway HTTPS :8443
                                              ├─ Ribbon → Movie :8080
-                                             └─ HAProxy :9090 → Oscar :8081 / :8082
+                                             └─ HAProxy :9090 → реплики Oscar :8081
 Oscar → Feign + Spring Cloud LoadBalancer → Movie
 ```
 
@@ -18,17 +18,31 @@ Oscar → Feign + Spring Cloud LoadBalancer → Movie
 - Gateway маршрутизирует `/movie-service/**` по service-id `movie-service`
   через Ribbon и Consul. `strip-prefix: false` сохраняет context-path Movie.
 - `/oscar/**` идёт через URL `http://haproxy:9090/oscar`. HAProxy разрешает SRV
-  `_oscar-service._tcp.service.consul` и заполняет до 10 backend-слотов.
+  `_oscar-service._tcp.service.consul` и заполняет до `${OSCAR_BACKEND_SLOTS}` backend-слотов (по умолчанию 100).
 - Oscar вызывает Movie напрямую через Feign, Consul Discovery и Spring Cloud
   LoadBalancer. Ribbon в Oscar отключён, кэш LoadBalancer отключён.
 - Для прямого вызова вне discovery можно задать `MOVIE_SERVICE_URL`.
 
 ## Service discovery и health-check
 
-Spring Cloud Consul регистрирует Movie, Oscar ×2 и Gateway по IP контейнеров.
-Идентификаторы Oscar: `oscar-service-1`, `oscar-service-2`; ответ содержит
-`X-Instance: 1|2`. Gateway и Movie включают hostname и порт в ID, что позволяет
-масштабировать их в Compose без конфликтов регистрации.
+Spring Cloud Consul регистрирует Movie, Oscar и Gateway по IP контейнеров.
+Число реплик задаётся `deploy.replicas`: `${MOVIE_REPLICAS:-1}`,
+`${OSCAR_REPLICAS:-2}`, `${GATEWAY_REPLICAS:-1}`. Oscar — один сервис Compose,
+все его контейнеры слушают 8081. ID всех приложений включает hostname и порт;
+у Oscar этот же ID возвращается в `X-Instance`, у всех приложений — в `/actuator/info`.
+
+Изменения `.env` применяются через `make scale`: Compose создаёт/удаляет
+контейнеры, Consul отслеживает health-check и регистрацию, прокси получают
+изменения DNS. `make scale` при изменении только числа реплик не пересоздаёт Consul, Nginx и HAProxy. После
+изменения файла команду нужно выполнить явно; Compose не следит за `replicas`
+в фоне. `make up` использует `--remove-orphans` и удаляет старые `oscar-1/2` при переходе
+на единый сервис. Том PostgreSQL сохраняется.
+
+HAProxy резервирует 100 DNS-слотов; `make scale` проверяет число Oscar на эту
+ёмкость. Для увеличения резерва измените `OSCAR_BACKEND_SLOTS` и примените
+`make up`. Остановка приложений graceful: до 20 секунд для текущих запросов,
+`stop_grace_period: 30s` в Compose. Обновление DNS/клиентских пулов занимает
+несколько секунд, поэтому при уменьшении возможны кратковременные ошибки.
 
 Каждые 5 секунд Consul проверяет Actuator health с таймаутом 3 секунды:
 
@@ -41,7 +55,10 @@ Spring Cloud Consul регистрирует Movie, Oscar ×2 и Gateway по IP
 Для self-signed gateway в Compose включено `health-check-tls-skip-verify`.
 Инстансы critical дольше 2 минут удаляются из каталога. Java-клиенты используют
 `query-passing: true`, DNS — `only_passing = true`; maintenance также исключает
-экземпляр из ротации.
+экземпляр из ротации. В `health-check-headers` передаётся
+`X-Consul-Check-Instance` с ожидаемым ID. Фильтр health-endpoint сравнивает его
+с реальным ID и возвращает 503 при несовпадении. Это исключает старые регистрации
+после перезапуска Consul и переиспользования Docker IP новым контейнером.
 
 ## DNS
 
@@ -77,8 +94,8 @@ PostgreSQL. Consul работает как одиночный server с persiste
 `spring-cloud-starter-consul-config`, `format: YAML`, `prefix: config`,
 `default-context: application`, `data-key: data`. Порядок: конфиг конкретного
 сервиса, общий конфиг, локальные `application.yml`.
-Env-плейсхолдеры позволяют общему конфигу Oscar задавать разные порты 8081/8082
-и передавать параметры БД из окружения каждого контейнера.
+Env-плейсхолдеры передают параметры БД из окружения каждого контейнера.
+Реплики одного приложения используют один внутренний порт на разных IP.
 
 `make config-sync` повторно импортирует файлы, заменяя значения четырёх ключей.
 Consul Config Watch включён по умолчанию. Для параметров, требующих пересоздания
@@ -89,6 +106,25 @@ Consul Config Watch включён по умолчанию. Для параме�
 профиль `dev` отключает Consul ещё на bootstrap-фазе и использует H2.
 `CONSUL_ENABLED=true` включает Consul в dev; его KV имеет приоритет над H2.
 `CONSUL_CONFIG_ENABLED=false` отключает только чтение KV.
+
+## Логи и ID в ответах
+
+Compose монтирует `deploy/logs/<служба>` в `/logs` контейнеров. Java-сервисы
+используют стандартное файловое логирование Boot с ротацией и Tomcat access-log
+без буферизации. Hostname в имени файла разделяет логи реплик.
+
+Инфраструктурные контейнеры запускаются через `log-to-file.sh`: FIFO + `tee`
+дублируют stdout/stderr в bind-mount и Docker logs. Исходный entrypoint выполняется
+через `exec`, основной процесс получает сигналы Docker как PID 1. `log-init`
+подготавливает каталоги и права non-root HAProxy до запуска остальных контейнеров.
+Применение нового числа реплик не запускает эту одноразовую подготовку повторно.
+
+Фильтр `InstanceHeaderFilter` в каждом Java-приложении читает фактический ID из
+`ConsulAutoRegistration` и устанавливает сервисный заголовок (`X-Movie-Instance`,
+`X-Oscar-Instance`, `X-Gateway-Instance`) до передачи запроса дальше.
+Разные имена сохраняют ID backend и gateway при проксировании. Backend также
+возвращает `X-Instance`. В dev без Consul используется нормализованный локальный ID.
+Фильтр обрабатывает Actuator и ошибочные ответы; CORS expose-список включает ID.
 
 ## Особенности Java-стека
 
@@ -109,6 +145,8 @@ Consul Config Watch включён по умолчанию. Для параме�
 make build
 make certs
 make up
+make scale      # применить *_REPLICAS из deploy/.env
+make logs-files # следить за bind-mount логами
 make test
 make test-infra
 ```
@@ -116,7 +154,12 @@ make test-infra
 Инфраструктурные тесты проверяют регистрации и HTTPS-порты, A/SRV по TCP/UDP,
 наличие YAML в KV и загрузку общего конфига через `/actuator/info`, API-контракт,
 прямой вызов Oscar → Movie, распределение запросов между Oscar, failover и
-maintenance через Consul API. Подробности: [tests/infra](../tests/infra/README.md).
+maintenance через Consul API. Тест реплик применяет рост и уменьшение всех
+трёх приложений через `deploy.replicas`, сверяет SRV и фактические ID ответивших
+экземпляров, проверяет сохранение контейнеров прокси и восстанавливает исходный масштаб.
+Проверяются также реальные Consul ID в HTTP-заголовках и запись запросов в логи на хосте. Подробности: [tests/infra](../tests/infra/README.md).
 
 Первичные источники: [Spring Cloud Consul 2.2.x](https://cloud.spring.io/spring-cloud-consul/2.2.x/reference/html/),
 [DNS Consul](https://developer.hashicorp.com/consul/docs/reference/agent/configuration-file/dns).
+
+Compose replicas: [Docker Deploy Specification](https://docs.docker.com/reference/compose-file/deploy/#replicas).

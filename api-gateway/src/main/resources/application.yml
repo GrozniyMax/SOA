@@ -8,6 +8,9 @@ spring:
         fail-fast: ${CONSUL_DISCOVERY_FAIL_FAST:false}
         scheme: ${GATEWAY_SCHEME:http}
         health-check-path: /actuator/health
+        health-check-headers:
+          X-Consul-Check-Instance:
+            - ${spring.cloud.consul.discovery.instance-id}
         health-check-interval: 5s
         health-check-timeout: 3s
         health-check-critical-timeout: 2m

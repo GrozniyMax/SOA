@@ -9,3 +9,6 @@ __pycache__/
 # env-файлы с реальными значениями — не коммитим, только .env.example
 **/.env
 **/certs/
+
+# Локальные bind-mount логи контейнеров
+deploy/logs/
