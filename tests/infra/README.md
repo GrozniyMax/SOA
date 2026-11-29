@@ -19,6 +19,7 @@ make test-infra
 - `test_consul.py`: Raft leader, passing-регистрации, заданное число Oscar, HTTPS health-check gateway.
 - `test_consul_dns.py`: A и SRV всех сервисов по UDP и TCP совпадают с passing-каталогом.
 - `test_consul_config.py`: YAML четырёх ключей KV, фактическая загрузка общего конфига всеми Java-приложениями.
+- `test_request_logs.py`: свежие записи каждого GET/POST, ошибок и Actuator в application-логах и Docker stdout; также прямой Feign-вызов Oscar → Movie.
 - `test_bind_logs.py`: файлы на хосте и появление запросов в access-логах backend/gateway/Nginx/HAProxy за 5 секунд.
 - `test_instance_headers.py`: ID backend/gateway в заголовках совпадают с Consul, включая ошибки.
 - `test_gateway.py`: маршруты Zuul и Nginx, включая прямой вызов Oscar → Movie.
