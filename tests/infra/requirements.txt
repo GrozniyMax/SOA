@@ -2,3 +2,7 @@ pytest==8.3.4
 requests==2.32.3
 # urllib3<2 — стабильный TLS на macOS c LibreSSL (system python3).
 urllib3==1.26.20
+
+# DNS A/SRV по UDP и TCP и YAML-конфигурация Consul KV.
+dnspython==2.7.0
+PyYAML==6.0.2

@@ -1,148 +1,129 @@
 # SOA Lab — Movie Collection Service + Oscar Service
 
-Лабораторная работа №3: два веб-сервиса (Spring Boot, DDD) по OpenAPI-спецификациям
-на платформе Spring Cloud — Config Server, Eureka, Ribbon, API Gateway (Zuul) —
-и два экземпляра oscar-service за HAProxy. Второй сервис управляет «Оскарами»
-и вызывает Movie напрямую по REST с клиентской балансировкой.
+Два веб-сервиса (Spring Boot, DDD) по OpenAPI-спецификациям, API Gateway
+(Zuul + Ribbon), два экземпляра Oscar за HAProxy и Nginx с SPA.
+**Consul отвечает за service discovery, DNS и централизованную конфигурацию KV.**
 
-**Вся платформа — единый стек: Spring Boot 2.3.12 + Spring Cloud Hoxton.SR12 + Java 11**
-(эпоха `javax`, Hibernate 5). Настоящие Zuul Proxy и Ribbon существуют
-только в линейке Hoxton — последней, где они ещё не выпилены из Spring Cloud
-Netflix, — поэтому на Hoxton переведён не только gateway, но и оба сервиса
-(см. [docs/architecture-hoxton.md](docs/architecture-hoxton.md)).
+Java-стек: **Spring Boot 2.3.12 + Spring Cloud Hoxton.SR12 + Java 11**.
+Hoxton сохранён ради Zuul и Ribbon; см. [архитектуру](docs/architecture-hoxton.md).
 
 ## Архитектура
 
-Мультимодульный Gradle-проект (Kotlin DSL). Корневой `build.gradle.kts` задаёт
-общую конфигурацию: Java 11, BOM-ы Boot 2.3.12 / Hoxton.SR12 / feign 10.12,
-classpath-упаковку `appDist`; у каждого модуля свой `build.gradle.kts`.
+Мультимодульный Gradle-проект (Kotlin DSL). В сборке участвуют три Java-модуля:
+`movie-service`, `oscar-service`, `api-gateway`. Версии зависимостей задаются
+BOM-ами в корневом `build.gradle.kts`. Упаковка — `appDist`:
+`build/dist/lib` со всеми JAR, запуск `java -cp "lib/*" MainClass`.
 
-| Модуль | Назначение | Упаковка | Порт | Путь |
-|--------|-----------|----------|------|------|
-| `movie-service` | CRUD + поиск/сортировка/пагинация коллекции `Movie` | dist (classpath) | 8080 | context-path `/movie-service` |
-| `oscar-service` (×2) | Операции с «Оскарами» и прямой вызов Movie через Feign | dist (classpath) | 8081 / 8082 | context-path `/oscar` |
-| `config-server` | Spring Cloud Config Server, native-профиль (config-repo/ на FS) | dist (classpath) | 8888 | — |
-| `eureka-server` | Service Discovery (standalone) | dist (classpath) | 8761 | — |
-| `api-gateway` | Zuul Proxy + Ribbon + Eureka client | dist (classpath) | 8443 (внутри) | — |
-| `eureka-dns` | DNS-адаптер реестра `API-GATEWAY` и `OSCAR-SERVICE` | docker-образ | 8053/TCP и UDP (внутри) | — |
-| `haproxy` | roundrobin-балансировка экземпляров Oscar из Eureka, stats-страница | docker-образ | 9090 (внутри), stats 8404 | `/oscar` |
-| `frontend` | Nginx раздаёт SPA и балансирует запросы между Gateway | docker-образ | 8444 (SPA), 8443 (API) | TLS |
+| Компонент | Назначение | Порт |
+|-----------|------------|------|
+| `movie-service` | CRUD и поиск Movie, context-path `/movie-service` | 8080 внутри сети |
+| `oscar-service` ×2 | Операции с Оскарами, Feign-клиент Movie, context-path `/oscar` | 8081 / 8082 внутри сети |
+| `api-gateway` | Zuul Proxy, Ribbon и Consul Discovery | 8443 HTTPS внутри сети |
+| `consul` | Реестр, HTTP health-check, DNS, KV и UI | 8500 HTTP, 8600 TCP/UDP |
+| `consul-config` | Одноразовая загрузка YAML в KV перед запуском приложений | — |
+| `haproxy` | Round-robin по экземплярам Oscar из Consul DNS | 9090 внутри сети, stats 8404 |
+| `frontend` | Nginx: SPA, HTTPS и балансировка экземпляров gateway | 8444 SPA, 8443 API |
 
-### Топология (docker)
-
-```
-Клиенты ──► Nginx (HTTPS :8444 / :8443) ──► экземпляры Gateway (Zuul, HTTPS :8443)
-                                                  ├─ /movie-service/** ── Ribbon ──► movie-service :8080
-                                                  └─ /oscar/** ──► haproxy (roundrobin :9090) ──► экземпляры Oscar
-oscar-service ──(Feign, Spring Cloud LoadBalancer, HTTP)──► экземпляры Movie :8080
-config-server :8888 ◄── movie и Oscar (bootstrap.yml, Hoxton)
-eureka-server :8761 ◄── movie, gateway, oscar-1 и oscar-2 регистрируются
-Nginx и HAProxy ──(DNS SRV)──► eureka-dns :8053 ──(HTTP)──► Eureka :8761
+```text
+Клиенты → Nginx HTTPS :8444 / :8443 → Gateway (Zuul) HTTPS :8443
+                                      ├─ /movie-service/** → Ribbon → Movie :8080
+                                      └─ /oscar/** → HAProxy :9090 → Oscar :8081 / :8082
+Oscar → Feign + Spring Cloud LoadBalancer → Movie
+Movie, Oscar, Gateway → Consul :8500 (регистрация, discovery, конфигурация KV)
+Nginx, HAProxy → Consul :8600 (DNS SRV и A)
 ```
 
-- Nginx принимает запросы к API на `8443` и `8444`. Он получает адреса экземпляров
-  `API-GATEWAY` со статусом `UP` из DNS и обновляет upstream без перезапуска.
-- Маршрут `/movie-service/**` gateway резолвит через Ribbon+Eureka (по service-id,
-  `strip-prefix: false` — путь уходит целиком, т.к. movie слушает с context-path);
-  маршрут `/oscar` идёт в HAProxy, который берёт адреса и порты экземпляров `UP`
-  из DNS-адаптера. HAProxy распределяет запросы по round-robin и проверяет TCP-порты.
+Gateway использует service-id `movie-service` в нижнем регистре, как в Consul.
+Oscar выбирает Movie через Spring Cloud LoadBalancer и Consul HTTP API, без
+обхода через gateway. `query-passing: true` исключает нездоровые экземпляры.
+Для локального вызова можно задать `MOVIE_SERVICE_URL` и `MOVIE_SERVICE_PATH`.
 
-### Межсервисный вызов Oscar → Movie
+## Consul DNS
 
-Feign обращается к `movie-service` по имени. Spring Cloud LoadBalancer в Oscar
-выбирает экземпляр по данным Eureka и отправляет HTTP-запрос напрямую в Movie.
-В Compose путь начинается с `/movie-service`. Для локальной разработки профиль
-`dev` использует `http://localhost:8080`. Явный `MOVIE_SERVICE_URL` задаёт
-адрес для запуска вне Compose.
+Встроенный DNS Consul публикует адреса и порты здоровых экземпляров в зоне
+`.consul`. `dns_config.only_passing = true` исключает warning/critical и
+maintenance. TTL записей и время обновления DNS в прокси — 5 секунд.
 
-## Единый стек: Boot 2.3 / Hoxton / Java 11
+- Nginx получает gateway через SRV `_api-gateway._tcp.service.consul`.
+- HAProxy получает Oscar через SRV `_oscar-service._tcp.service.consul`;
+  разные порты 8081/8082 сохраняются в записях.
+- A-записи доступны по `<имя-сервиса>.service.consul`.
+- Consul имеет фиксированный адрес в изолированной сети `discovery`;
+  прокси используют его alias `discovery-dns:8600`. Адрес сохраняется при
+  пересоздании контейнера. Внешние DNS-запросы передаются Docker DNS `127.0.0.11`.
 
-Проект собран целиком на последнем стеке, где ещё есть Zuul и Ribbon, а не на
-смеси «Boot 3 + legacy-остров»: одна платформа, один набор BOM-ов в корневом
-билде. Что из этого следует:
+Проверка с хоста (пакет `dnsutils` / `bind-tools`):
 
-- **javax вместо jakarta** — сгенерированные из OpenAPI интерфейсы и DTO используют
-  `javax.validation`; Spring MVC / Hibernate 5 из Boot 2.3 им соответствуют.
-- **Hibernate 5** — в bulk-update HQL нет неявных join'ов (`m.director.name` в
-  `UPDATE` дал бы невалидный cross join), поэтому батчевый отзыв Оскаров
-  (`nullOscarsByDirectors` в `MovieJpaRepository`) выбирает режиссёров
-  **подзапросом** `m.director.id IN (SELECT p.id FROM PersonEntity p ...)`.
-- **OpenFeign 10.12** (пинится Hoxton через вложенный feign-bom): поддерживает
-  только одноуровневое наследование — `@FeignClient`-интерфейс не может
-  наследовать методы у родительского интерфейса, а сгенерированный `MoviesApi`
-  сам наследует `ApiClient.Api`. Поэтому клиент `MovieServiceFeignClient`
-  написан вручную: нужные методы переобъявлены с нативными feign-аннотациями
-  (`@RequestLine`, `@Headers`) поверх тех же сгенерированных DTO; контракт —
-  `feign.Contract.Default`.
-- **@MockBean вместо @MockitoBean** — в тестах контроллеров (Spring Test из
-  Boot 2.3 не знает `@MockitoBean` из Boot 3.4+).
+```bash
+dig @127.0.0.1 -p 8600 movie-service.service.consul A
+dig @127.0.0.1 -p 8600 _oscar-service._tcp.service.consul SRV
+dig @127.0.0.1 -p 8600 _api-gateway._tcp.service.consul SRV +tcp
+```
 
-## Сборка и упаковка (classpath-dist, без fat-jar)
+Порт 8600 опубликован по TCP и UDP. Системный DNS хоста не меняется:
+для обычного `curl http://movie-service.service.consul` вне Compose потребуется
+настроить forwarding зоны `.consul` на `127.0.0.1:8600` в локальном резолвере.
 
-Градle-плагин Spring Boot 2.x несовместим с Gradle 8.14
-(`LazyPublishArtifact NoSuchMethodError`), поэтому **плагин Boot не применяется
-ни в одном модуле**. Версии пинятся BOM-ами в корневом `build.gradle.kts`:
+Consul проверяет HTTP `/movie-service/actuator/health`, `/oscar/actuator/health`
+и HTTPS `/actuator/health` gateway каждые 5 секунд. Для self-signed сертификата
+стенда у gateway задан `CONSUL_TLS_SKIP_VERIFY=true`. Инстансы, остающиеся
+critical дольше 2 минут, удаляются из реестра.
 
-- `spring-boot-dependencies:2.3.12.RELEASE` и `spring-cloud-dependencies:Hoxton.SR12`
-  импортируются **явно** — плагин dependency-management не раскрывает цепочку
-  вложенных импортов BOM-ов;
-- `io.github.openfeign:feign-bom:10.12` — тоже явно, иначе feign уехал бы в 13.x;
-- gson форсится на **2.8.6**: eureka-client требует `GsonBuilder.setLenient`,
-  которого нет в gson 2.1 из Hoxton;
-- компиляция с `-parameters` — имена параметров нужны MapStruct (конструкторный
-  маппинг immutable-классов) и Spring MVC (`@RequestParam`).
+## Централизованная конфигурация (Consul KV)
 
-Упаковка — **classpath-дистрибутив** (`appDist`, привязан к `assemble`): jar'ы
-зависимостей и jar модуля складываются в `build/dist/lib`, запуск
-`java -cp "lib/*" ru.itmo.soa.<app>.Application`. Fat-jar (shadow) запрещён:
-при склейке нескольких jar'ов `META-INF/spring.factories` мержится по правилу
-`java.util.Properties` (при дублирующихся ключах остаётся последнее значение) —
-автоконфигурации Zuul/Eureka молча терялись.
+Источник начальных настроек — `deploy/consul/config/*.yml`:
 
-## Конфигурация (Config Server + env)
+| Файл | Ключ Consul KV | Содержимое |
+|------|----------------|------------|
+| `application.yml` | `config/application/data` | Общие JPA/Actuator-настройки |
+| `movie-service.yml` | `config/movie-service/data` | PostgreSQL, порт, context-path, CORS |
+| `oscar-service.yml` | `config/oscar-service/data` | PostgreSQL, порт, Feign и CORS |
+| `api-gateway.yml` | `config/api-gateway/data` | Маршруты Zuul и таймауты Ribbon |
 
-Механика Boot 2.3/Hoxton: подключение к Config Server задаётся не
-`spring.config.import`, а **bootstrap-контекстом** — `bootstrap.yml` в каждом
-клиенте: `spring.application.name`, `spring.cloud.config.uri: ${CONFIG_URL}`,
-`fail-fast: false` (без config-server сервис обязан стартовать — локальная
-разработка).
+`consul-config` ждёт Raft leader и импортирует YAML. Приложения ждут успешного
+импорта. В Boot 2.3/Hoxton `spring-cloud-starter-consul-config` читает KV через
+`bootstrap.yml`, `format: YAML`, `data-key: data`; `spring.config.import` не нужен.
+В Compose ошибки загрузки и регистрации останавливают старт (fail-fast).
 
-Приоритеты — ключевая особенность Hoxton: флаг `spring.cloud.config.override-none`
-клиент читает **из remote-источников**, поэтому он задан на стороне сервера в
-`config-repo/application.yml` (`override-none: true`). С ним remote PropertySource
-получает **низший** приоритет — локальные `application*.yml` и dev-профиль (H2)
-клиента всегда выигрывают.
+Значения KV имеют приоритет над локальным `application.yml`. Env-переменные
+подставляются в плейсхолдеры `${OSCAR_PORT:8081}`, `${MOVIE_DB_URL:...}` и т. п.,
+поэтому `oscar-2` получает порт 8082 из своего окружения. Consul Config Watch
+включён по умолчанию; для смены порта, datasource и других параметров,
+требующих пересоздания ресурсов, перезапустите соответствующее приложение.
 
-Следствие — **грабля с портом oscar-2**: значения в `config-repo/*.yml` — плейсхолдеры
-на env (`server.port: ${OSCAR_PORT:8081}`), но remote-источник из-за override-none
-проигрывает локальному `application.yml`, и env-значение через remote не
-пробрасывается (oscar-2 упорно слушал бы дефолт 8081). Поэтому `server.port`
-(и datasource, и параметры movie-service) продублированы в **локальном**
-`application.yml` сервиса как плейсхолдеры на те же env-переменные — env имеет
-высший приоритет и выигрывает у любого yml.
+После правок файлов загрузите их в KV без пересборки образов:
 
-Разделение конфигурации:
-- **Локально** в сервисе: `bootstrap.yml` (имя, адрес Config Server),
-  `application.yml` (dev-профиль H2 + env-плейсхолдеры: порт, datasource,
-  movie.service.*).
-- **Config Server** (native-профиль, `config-repo/`) — внешняя (прод-like) часть:
-  те же значения env-плейсхолдерами, `context-path`, CORS, адрес Eureka, JPA.
+```bash
+make config-sync
+```
 
-Настраиваемое живёт в `deploy/.env` (шаблон — `deploy/.env.example`):
+Повторный импорт обновляет четыре ключа из файлов; ручные изменения этих ключей
+в UI будут заменены. Данные KV сохраняются в volume `consul-data` при обычном
+`make down`. `make purge` удаляет и данные Consul, и БД.
+Проверить загрузку KV приложением можно по `config-source: consul-kv` в
+`/actuator/info`, `/movie-service/actuator/info`, `/oscar/actuator/info` через API.
 
-| Переменная | Где | По умолчанию |
-|-----------|-----|--------------|
-| `DB_USERNAME` / `DB_PASSWORD` | PostgreSQL | `soa` |
-| `KEYSTORE_PASSWORD` | сертификаты (gateway.p12, truststore) | `changeit` |
-| `GATEWAY_PORT` / `FRONTEND_PORT` / `EUREKA_PORT` / `CONFIG_PORT` / `HAPROXY_STATS_PORT` | публикация портов на хост | `8443` / `8444` / `8761` / `8888` / `8404` |
-| `CORS_ALLOWED_ORIGINS` | оба сервиса | `https://localhost:8444` |
-| `CONFIG_JAVA_OPTIONS` / `EUREKA_JAVA_OPTIONS` / `MOVIE_JAVA_OPTIONS` / `OSCAR_JAVA_OPTIONS` / `GATEWAY_JAVA_OPTIONS` | JVM через `_JAVA_OPTIONS` (согласованы с mem_limit) | см. `.env.example` |
+Для автономной разработки используйте `SPRING_PROFILES_ACTIVE=dev`: H2,
+Consul отключён в `bootstrap-dev.yml`. Чтобы подключить Consul и в dev,
+задайте `CONSUL_ENABLED=true` и учитывайте приоритет KV над локальным H2.
+Без dev локальные настройки служат fallback при недоступности Consul;
+полностью отключить его можно через `CONSUL_ENABLED=false`.
 
-Per-instance значения (задаются в `deploy/docker-compose.yml`): `CONFIG_URL` /
-`EUREKA_URL` (in-docker адреса), `MOVIE_PORT` / `OSCAR_PORT` (`8080` / `8081`/`8082`),
-`INSTANCE_ID` (`1`/`2` — различает инстансы в реестре Eureka и в заголовке
-`X-Instance`), `MOVIE_DB_*` / `OSCAR_DB_*`, `MOVIE_SERVICE_PATH` (`/movie-service`),
-`MOVIE_HUMILIATE_BATCH_SIZE` (`10` — размер чанка режиссёров в батчевом humiliate).
+Основные переменные (шаблон `deploy/.env.example`):
+
+| Переменная | Назначение / значение по умолчанию |
+|------------|-----------------------------------|
+| `CONSUL_HTTP_PORT` / `CONSUL_DNS_PORT` | Публикация HTTP/UI и DNS: 8500 / 8600 |
+| `CONSUL_HOST` / `CONSUL_PORT` | Адрес агента для Java: `localhost:8500`; Compose задаёт `consul:8500` |
+| `CONSUL_CONFIG_ENABLED` | Загрузка KV, `true` |
+| `DISCOVERY_DNS_SUBNET` / `DISCOVERY_DNS_ADDRESS` | Сеть DNS `10.203.253.0/28`, адрес Consul `10.203.253.2` |
+| `GATEWAY_PORT` / `FRONTEND_PORT` / `HAPROXY_STATS_PORT` | 8443 / 8444 / 8404 |
+| `DB_USERNAME` / `DB_PASSWORD` | Учётные данные PostgreSQL |
+| `KEYSTORE_PASSWORD` | Пароль keystore, `changeit` |
+| `MOVIE_JAVA_OPTIONS` / `OSCAR_JAVA_OPTIONS` / `GATEWAY_JAVA_OPTIONS` | JVM-параметры через `_JAVA_OPTIONS` |
+
+Per-instance: `MOVIE_PORT`, `OSCAR_PORT`, `INSTANCE_ID`, `MOVIE_DB_*`,
+`OSCAR_DB_*`, `MOVIE_SERVICE_PATH` и `MOVIE_HUMILIATE_BATCH_SIZE`.
 
 ## API и эндпоинты
 
@@ -201,7 +182,7 @@ exception/    # глобальный @RestControllerAdvice → ApiError
 Всё управляется корневым **Makefile**:
 
 ```bash
-make build    # appDist всех пяти модулей (classpath-дистрибутивы) + сборка фронтенда (Vite)
+make build    # appDist трёх Java-модулей (classpath-дистрибутивы) + сборка фронтенда (Vite)
 make certs    # self-signed сертификаты: gateway.p12, gateway-truststore.p12, frontend.crt/.key
 make env      # создать deploy/.env из шаблона (идемпотентно)
 make up       # env + проверка certs + docker compose up -d --build
@@ -214,19 +195,17 @@ make clean    # gradle clean + down (без удаления volume)
 make purge    # ДЕСТРУКТИВНО: down -v (удалить volume БД) + удалить сертификаты
 ```
 
-`make up` поднимает `deploy/docker-compose.yml`. Movie и Oscar ждут готовности
-PostgreSQL, Config Server и Eureka. HAProxy запускается после DNS-адаптера и
-заполняет backend по мере регистрации экземпляров Oscar. Все Java-образы используют JRE 11.
-Конфиги из `config-repo/` монтируются в config-server read-only — правки
-конфигурации не требуют пересборки образа.
+`make up` поднимает `deploy/docker-compose.yml`. PostgreSQL и Consul стартуют
+первыми, затем выполняется импорт KV и запускаются приложения. Nginx и HAProxy
+обнаруживают экземпляры по мере прохождения health-check. Java-образы используют JRE 11.
 
 Точки входа после запуска:
 
 - **frontend**: `https://localhost:8444/` (nginx проксирует `/movie-service/` и `/oscar/`
   на gateway same-origin; фронт собран с `VITE_MOVIE_API=/movie-service`, `VITE_OSCAR_API=/oscar`)
 - **API через Nginx**: `https://localhost:8443/movie-service/...`, `https://localhost:8443/oscar/...`
-- **Eureka dashboard**: `http://localhost:8761`
-- **Config Server**: `http://localhost:8888/<service>/default`
+- **Consul UI** (Services и Key/Value): `http://localhost:8500/ui/`
+- **Consul DNS**: `127.0.0.1:8600` (TCP/UDP)
 - **HAProxy stats**: `http://localhost:8404/stats`
 
 Сертификаты gateway и frontend самоподписанные: в браузере нужно один раз принять
@@ -239,38 +218,23 @@ PostgreSQL, Config Server и Eureka. HAProxy запускается после D
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --scale gateway=2
 ```
 
-Каждый контейнер Gateway регистрирует в Eureka свой ID и внутренний HTTPS-порт.
-Nginx обнаруживает экземпляры через `_gateway._tcp.discovery.internal` и
+Каждый контейнер Gateway регистрирует в Consul свой ID и внутренний HTTPS-порт.
+Nginx обнаруживает экземпляры через `_api-gateway._tcp.service.consul` и
 распределяет запросы по round-robin. Выбранный адрес виден в поле `upstream`
 в логах `frontend`. Чтобы вернуться к одному экземпляру, укажите `--scale gateway=1`.
 
 ## Инфраструктурные тесты (`tests/infra/`)
 
-pytest + requests; проверяют **поднятый** стек (`make up` → `make test-infra`).
-Базовые URL переопределяются `GATEWAY_URL`, `EUREKA_URL`, `CONFIG_URL`, `FRONTEND_URL`
-(по умолчанию — из `deploy/.env.example`). Покрывают:
+```bash
+python3 -m pip install -r tests/infra/requirements.txt
+make test-infra
+```
 
-- `test_eureka.py` — регистрация Movie, двух экземпляров Oscar и HTTPS-портов Gateway
-- `test_config_server.py` — `/movie-service/default` и `/oscar-service/default` отдают конфиг
-- `test_gateway.py` — маршруты Movie и Oscar на обоих HTTPS-портах Nginx, включая прямой вызов Movie из Oscar
-- `test_api_compat.py` — контракт лабы №2 через gateway: POST 201+Location, GET/PUT/DELETE, 404, 400/422
-- `test_haproxy.py` — roundrobin по `X-Instance`, отказ одного экземпляра и вывод из ротации через `OUT_OF_SERVICE` в Eureka
-
-Зависимости: `python3 -m pip install -r tests/infra/requirements.txt`.
-Самоподписанный TLS в тестах принимается (`verify=False`); фикстура `stack_ready`
-ждёт готовности Eureka и gateway (до ~120s).
-
-## Соответствие требованиям лабы №3
-
-| Требование | Реализация |
-|-----------|------------|
-| Config Service | `config-server` (native, `config-repo/`), подключение сервисов через `bootstrap.yml`  |
-| Service Discovery (Eureka) | `eureka-server` :8761; регистрация всех сервисов, instance-id с `INSTANCE_ID` |
-| Клиентская балансировка | Spring Cloud LoadBalancer в Oscar и Ribbon в Zuul используют Eureka для выбора экземпляров Movie |
-| API Gateway (Zuul) | `api-gateway` :8443 в сети Compose. Nginx балансирует экземпляры Zuul и публикует HTTPS |
-| Внешние API через Gateway | Zuul маршрутизирует `/movie-service/**` через Ribbon и `/oscar/**` через HAProxy |
-| Второй экземпляр oscar + балансировка | oscar-1/oscar-2 в compose, HAProxy roundrobin + health-check, stats :8404 |
-| Совместимость API лабы №2 | контракт проверяется `tests/infra/test_api_compat.py` через gateway |
+Тесты работают с поднятым стеком: проверяют passing-регистрации, KV и его загрузку
+приложениями, DNS A/SRV по TCP/UDP, маршруты Nginx/Zuul, API-контракт и HAProxy
+при остановке Oscar и включении maintenance в Consul. Адреса задаются через
+`CONSUL_URL`, `CONSUL_DNS_HOST`, `CONSUL_DNS_PORT`, `GATEWAY_URL`, `FRONTEND_URL`.
+TLS стенда самоподписанный, тесты используют `verify=False`.
 
 ## Документация API (Swagger UI)
 
@@ -285,6 +249,5 @@ python3 -m http.server 8080
 ## Архитектура и документация
 
 - [docs/architecture-hoxton.md](docs/architecture-hoxton.md) — как устроен стек:
-  маршруты запросов, Config/Eureka/Feign, единый стек Boot 2.3, грабли Hoxton,
+  маршруты запросов, Consul DNS/KV/Feign, единый стек Boot 2.3, грабли Hoxton,
   развёртывание.
-- [docs/plan-lab3.md](docs/plan-lab3.md) — исходный план реализации (вариант B).

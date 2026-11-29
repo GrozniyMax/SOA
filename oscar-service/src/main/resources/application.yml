@@ -9,6 +9,16 @@ spring:
       ddl-auto: ${JPA_DDL_AUTO:update}
     open-in-view: false
   cloud:
+    consul:
+      discovery:
+        instance-id: ${spring.application.name}-${instance.id}
+        prefer-ip-address: true
+        query-passing: true
+        fail-fast: ${CONSUL_DISCOVERY_FAIL_FAST:false}
+        health-check-path: ${server.servlet.context-path}/actuator/health
+        health-check-interval: 5s
+        health-check-timeout: 3s
+        health-check-critical-timeout: 2m
     loadbalancer:
       ribbon:
         enabled: false
@@ -16,7 +26,7 @@ spring:
         enabled: false
 
 server:
-  # Порт локально из env (remote-конфиг ниже приоритетом).
+  # Env-плейсхолдеры позволяют запуск без Consul KV.
   port: ${OSCAR_PORT:8081}
   servlet:
     context-path: /oscar
@@ -24,17 +34,7 @@ server:
 instance:
   id: ${INSTANCE_ID:1}
 
-eureka:
-  client:
-    register-with-eureka: true
-    registry-fetch-interval-seconds: 5
-    service-url:
-      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
-  instance:
-    instance-id: ${spring.application.name}:${instance.id}
-    prefer-ip-address: true
-
-# По умолчанию Feign ищет movie-service в Eureka. Явный URL нужен для локального запуска.
+# По умолчанию Feign ищет movie-service в Consul. Явный URL нужен для локального запуска.
 movie:
   service:
     url: ${MOVIE_SERVICE_URL:}

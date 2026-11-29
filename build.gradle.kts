@@ -33,6 +33,8 @@ subprojects {
 
     tasks.withType<Test> {
         useJUnitPlatform()
+        // Юнит-тесты не обращаются к внешнему Consul и его KV.
+        systemProperty("spring.cloud.consul.enabled", "false")
     }
 
     // Аналог record-компонентов: имена параметров конструкторов нужны MapStruct

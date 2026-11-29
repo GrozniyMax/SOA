@@ -1,6 +1,18 @@
 spring:
-  application:
-    name: api-gateway
+  cloud:
+    consul:
+      discovery:
+        instance-id: ${spring.application.name}-${HOSTNAME:${spring.cloud.client.hostname}}-${server.port}
+        prefer-ip-address: true
+        query-passing: true
+        fail-fast: ${CONSUL_DISCOVERY_FAIL_FAST:false}
+        scheme: ${GATEWAY_SCHEME:http}
+        health-check-path: /actuator/health
+        health-check-interval: 5s
+        health-check-timeout: 3s
+        health-check-critical-timeout: 2m
+        # Только для self-signed сертификата лабораторного стенда.
+        health-check-tls-skip-verify: ${CONSUL_TLS_SKIP_VERIFY:false}
 
 server:
   port: ${SERVER_PORT:8443}
@@ -10,24 +22,14 @@ server:
     key-store-password: ${KEYSTORE_PASSWORD:}
     key-store-type: PKCS12
 
-eureka:
-  client:
-    service-url:
-      defaultZone: ${EUREKA_URL:http://eureka:8761/eureka}
-    registry-fetch-interval-seconds: 5
-  instance:
-    instance-id: ${HOSTNAME:${spring.cloud.client.hostname}}:${spring.application.name}:${server.port}
-    prefer-ip-address: true
-    secure-port-enabled: ${server.ssl.enabled}
-    secure-port: ${server.port}
-
 zuul:
+  ignored-services: '*'
   # Проксировать исходный Host-заголовок (а не вычисленный из маршрута)
   add-host-header: true
   routes:
     movie-service:
       path: /movie-service/**
-      service-id: MOVIE-SERVICE
+      service-id: movie-service
       # У movie есть context-path /movie-service, поэтому префикс не срезаем (иначе 404).
       strip-prefix: false
     oscar-service:
@@ -40,3 +42,4 @@ movie-service:
   ribbon:
     ReadTimeout: 10000
     ConnectTimeout: 3000
+    ServerListRefreshInterval: 5000

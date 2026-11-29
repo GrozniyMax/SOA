@@ -1,4 +1,4 @@
-"""Балансировка и обнаружение экземпляров Oscar через Eureka."""
+"""Балансировка и обнаружение экземпляров Oscar через Consul DNS."""
 
 import os
 import subprocess
@@ -34,17 +34,17 @@ def _wait_for_routing(session, gateway_url, expected):
     pytest.fail(f"Ожидались инстансы {expected}, последние ответы: {observed}")
 
 
-def test_haproxy_follows_eureka_status(session, eureka_url, gateway_url):
-    """Eureka выводит экземпляр из HAProxy, пока контейнер продолжает работать."""
+def test_haproxy_follows_consul_maintenance(session, consul_url, gateway_url):
+    """Consul maintenance выводит экземпляр из HAProxy, пока контейнер продолжает работать."""
     _wait_for_routing(session, gateway_url, {"1", "2"})
-    instance = quote("oscar-service:2", safe="")
-    status_url = f"{eureka_url}/eureka/apps/OSCAR-SERVICE/{instance}/status"
+    instance = quote("oscar-service-2", safe="")
+    status_url = f"{consul_url}/v1/agent/service/maintenance/{instance}"
     try:
-        response = session.put(status_url, params={"value": "OUT_OF_SERVICE"}, timeout=5)
+        response = session.put(status_url, params={"enable": "true", "reason": "infra test"}, timeout=5)
         response.raise_for_status()
         _wait_for_routing(session, gateway_url, {"1"})
     finally:
-        response = session.delete(status_url, params={"value": "UP"}, timeout=5)
+        response = session.put(status_url, params={"enable": "false"}, timeout=5)
         response.raise_for_status()
     _wait_for_routing(session, gateway_url, {"1", "2"})
 

@@ -4,13 +4,13 @@ GRADLE = ./gradlew
 # Фронт ходит на API same-origin через nginx-проксирование — пути относительные.
 VITE_ENV = VITE_MOVIE_API=/movie-service VITE_OSCAR_API=/oscar
 
-.PHONY: all build certs env up down restart logs ps test test-infra clean purge
+.PHONY: all build certs env up down restart logs ps test test-infra config-sync clean purge
 
 all: build up
 
-## build: jar-ы всех пяти модулей (appDist привязан к assemble) + фронтенд (Vite)
+## build: jar-ы трёх Java-модулей (appDist привязан к assemble) + фронтенд (Vite)
 build:
-	$(GRADLE) :movie-service:assemble :oscar-service:assemble :config-server:assemble :eureka-server:assemble :api-gateway:assemble
+	$(GRADLE) :movie-service:assemble :oscar-service:assemble :api-gateway:assemble
 	$(VITE_ENV) npm --prefix frontend run build
 
 ## certs: генерация self-signed сертификатов для gateway и nginx
@@ -28,6 +28,10 @@ up: env
 		exit 1; \
 	fi
 	$(COMPOSE) up -d --build
+
+## config-sync: обновить Consul KV из deploy/consul/config/*.yml
+config-sync: env
+	$(COMPOSE) run --rm consul-config
 
 down:
 	$(COMPOSE) down

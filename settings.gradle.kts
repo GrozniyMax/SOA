@@ -7,6 +7,4 @@ rootProject.name = "soa"
 
 include("movie-service")
 include("oscar-service")
-include("config-server")
-include("eureka-server")
 include("api-gateway")

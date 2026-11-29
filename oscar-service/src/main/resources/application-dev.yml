@@ -14,3 +14,4 @@ spring:
 movie:
   service:
     url: ${MOVIE_SERVICE_URL:http://localhost:8080}
+    path: ${MOVIE_SERVICE_PATH:/movie-service}

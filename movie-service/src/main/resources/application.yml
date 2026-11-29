@@ -8,10 +8,23 @@ spring:
     hibernate:
       ddl-auto: ${JPA_DDL_AUTO:update}
     open-in-view: false
+  cloud:
+    consul:
+      discovery:
+        instance-id: ${spring.application.name}-${INSTANCE_ID:${HOSTNAME:${spring.cloud.client.hostname}}}-${server.port}
+        prefer-ip-address: true
+        query-passing: true
+        fail-fast: ${CONSUL_DISCOVERY_FAIL_FAST:false}
+        health-check-path: ${server.servlet.context-path}/actuator/health
+        health-check-interval: 5s
+        health-check-timeout: 3s
+        health-check-critical-timeout: 2m
 
 server:
-  # Порт локально из env (remote-конфиг ниже приоритетом).
+  # Env-плейсхолдеры позволяют запуск без Consul KV.
   port: ${MOVIE_PORT:8080}
+  servlet:
+    context-path: /movie-service
 
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS:}

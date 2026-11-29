@@ -1,6 +1,6 @@
 """Проксирование через API Gateway (Zuul, HTTPS self-signed).
 
-Маршруты: /movie-service/** -> movie (из Eureka), /oscar/** -> haproxy -> oscar x2.
+Маршруты: /movie-service/** -> movie (из Consul), /oscar/** -> haproxy -> oscar x2.
 Запрос GET /oscar/operators/losers также проверяет прямой вызов Movie из Oscar.
 """
 

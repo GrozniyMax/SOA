@@ -12,9 +12,10 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.cloud:spring-cloud-starter-openfeign")
     implementation("org.springframework.cloud:spring-cloud-starter-loadbalancer")
-    implementation("org.springframework.cloud:spring-cloud-starter-config")
+    implementation("org.springframework.cloud:spring-cloud-starter-consul-config")
     // В Hoxton bootstrap-контекст уже в spring-cloud-context — доп. стартер не нужен.
-    implementation("org.springframework.cloud:spring-cloud-starter-netflix-eureka-client")
+    implementation("org.springframework.cloud:spring-cloud-starter-consul-discovery")
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("io.github.openfeign:feign-okhttp")
     implementation("io.github.openfeign:feign-jackson")
     implementation("io.github.openfeign.form:feign-form:3.8.0") // Hoxton-эпоха: старый groupId io.github.openfeign.form (новый io.github.openfeign:feign-form — это 13.x под feign 13)

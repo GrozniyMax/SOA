@@ -1,39 +1,29 @@
-# Инфраструктурные тесты lab3
+# Инфраструктурные тесты
 
-pytest-тесты, проверяющие поднятый docker-стек (config/eureka/gateway/haproxy/oscar x2).
-Тесты предполагают, что стек **уже запущен** (`make up`).
-
-## Запуск
-
-```bash
-make up          # поднять стек и дождаться его готовности
-make test-infra  # == python3 -m pytest tests/infra/ -v
-```
-
-Зависимости (в venv или `pip install --user`):
+Проверяют работающий Compose-стек: Consul (discovery, DNS, KV), Movie, Oscar ×2,
+Zuul, HAProxy и Nginx. Перед запуском выполните `make build`, `make certs`, `make up`.
 
 ```bash
 python3 -m pip install -r tests/infra/requirements.txt
+make test-infra
 ```
 
-## Переменные окружения
+| Переменная | Значение по умолчанию |
+|------------|-----------------------|
+| `CONSUL_URL` | `http://localhost:8500` |
+| `CONSUL_DNS_HOST` | `127.0.0.1` |
+| `CONSUL_DNS_PORT` | `8600` |
+| `GATEWAY_URL` | `https://localhost:8443` |
+| `FRONTEND_URL` | `https://localhost:8444` |
 
-Базовые URL можно переопределить (значения по умолчанию — из `deploy/.env.example`):
+- `test_consul.py`: Raft leader, passing-регистрации, два Oscar, HTTPS health-check gateway.
+- `test_consul_dns.py`: A и SRV всех сервисов по UDP и TCP совпадают с passing-каталогом.
+- `test_consul_config.py`: YAML четырёх ключей KV, фактическая загрузка общего конфига всеми Java-приложениями.
+- `test_gateway.py`: маршруты Zuul и Nginx, включая прямой вызов Oscar → Movie.
+- `test_api_compat.py`: CRUD и ошибки API лабы №2.
+- `test_haproxy.py`: round-robin, failover при остановке Oscar и исключение из DNS через maintenance Consul.
 
-| Переменная     | По умолчанию         | Что проверяет                    |
-|----------------|----------------------|----------------------------------|
-| `GATEWAY_URL`  | `https://localhost:8443` | Zuul gateway (HTTPS, self-signed) |
-| `EUREKA_URL`   | `http://localhost:8761`  | реестр Eureka                     |
-| `CONFIG_URL`   | `http://localhost:8888`  | Spring Cloud Config Server        |
-| `FRONTEND_URL` | `https://localhost:8444` | nginx-фронтенд                    |
-
-## Что проверяется
-
-- `test_eureka.py` — оба сервиса зарегистрированы и UP; oscar-service — двумя инстансами.
-- `test_config_server.py` — `/movie-service/default` и `/oscar-service/default` отдают propertySources с datasource/портами.
-- `test_gateway.py` — проксирование Movie и Oscar через Gateway и прямой вызов Movie из Oscar.
-- `test_api_compat.py` — lab2-контракт `/movie-service/movies`: POST 201+Location, GET/PUT/DELETE, 404, 400/422 на невалидном body.
-- `test_haproxy.py` — round-robin по `X-Instance`, переключение при остановке контейнера и вывод из ротации через Eureka при работающем контейнере.
-
-TLS-сертификат gateway самоподписанный — все запросы выполняются с `verify=False`.
-Перед первым запросом фикстура `stack_ready` ждёт готовности Eureka и gateway (до ~120s).
+Тесты HAProxy временно останавливают `oscar-2` и включают maintenance; состояние
+восстанавливается в `finally`. Тесты запускайте последовательно. TLS self-signed,
+проверка сертификатов в HTTP-сессии отключена. `stack_ready` ждёт passing-инстансы
+всех сервисов, затем успешные запросы к API.

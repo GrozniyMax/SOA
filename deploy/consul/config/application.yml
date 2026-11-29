@@ -1,0 +1,16 @@
+# Общий конфиг из Consul KV: config/application/data.
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    open-in-view: false
+
+# Видно через actuator/info: помогает проверить загрузку именно из KV.
+info:
+  config-source: consul-kv
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

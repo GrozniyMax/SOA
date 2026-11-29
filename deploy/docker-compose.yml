@@ -17,58 +17,52 @@ services:
       retries: 30
     restart: unless-stopped
 
-  config-server:
-    build:
-      context: ..
-      dockerfile: deploy/config.Dockerfile
-    environment:
-      CONFIG_REPO_PATH: file:/config-repo
-      _JAVA_OPTIONS: ${CONFIG_JAVA_OPTIONS:--Xmx128m -XX:MaxMetaspaceSize=160m}
+  consul:
+    image: hashicorp/consul:1.21.3
+    command: ["agent"]
     volumes:
-      # Исходный config-repo монтируется read-only — конфиги не требуют пересборки образа.
-      - ../config-server/src/main/resources/config-repo:/config-repo:ro
+      - consul-data:/consul/data
+      - ./consul/agent.hcl:/consul/config/agent.hcl:ro
     ports:
-      - "${CONFIG_PORT:-8888}:8888"
+      - "${CONSUL_HTTP_PORT:-8500}:8500"
+      - "${CONSUL_DNS_PORT:-8600}:8600/tcp"
+      - "${CONSUL_DNS_PORT:-8600}:8600/udp"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8888/movie-service/default"]
+      # Проверяем наличие Raft leader, а не только доступность HTTP-порта.
+      test: ["CMD-SHELL", "consul operator raft list-peers | grep -q leader"]
       interval: 5s
       timeout: 3s
       retries: 30
-      start_period: 20s
+      start_period: 10s
     networks:
       default:
-        aliases:
-          - config
+      discovery:
+        aliases: [discovery-dns]
+        ipv4_address: ${DISCOVERY_DNS_ADDRESS:-10.203.253.2}
     restart: unless-stopped
 
-  eureka-server:
-    build:
-      context: ..
-      dockerfile: deploy/eureka.Dockerfile
+  # Одноразовый импорт YAML: приложения стартуют только после успешной загрузки KV.
+  consul-config:
+    image: hashicorp/consul:1.21.3
     environment:
-      EUREKA_HOSTNAME: eureka
-      _JAVA_OPTIONS: ${EUREKA_JAVA_OPTIONS:--Xmx128m -XX:MaxMetaspaceSize=160m}
-    ports:
-      - "${EUREKA_PORT:-8761}:8761"
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8761/eureka/apps"]
-      interval: 5s
-      timeout: 3s
-      retries: 30
-      start_period: 20s
-    networks:
-      default:
-        aliases:
-          - eureka
-    restart: unless-stopped
+      CONSUL_HTTP_ADDR: http://consul:8500
+    volumes:
+      - ./consul/config:/config:ro
+      - ./consul/load-config.sh:/load-config.sh:ro
+    entrypoint: ["/bin/sh", "/load-config.sh"]
+    depends_on:
+      consul:
+        condition: service_healthy
+    restart: "no"
 
   movie:
     build:
       context: ..
       dockerfile: deploy/movie.Dockerfile
     environment:
-      CONFIG_URL: http://config:8888
-      EUREKA_URL: http://eureka:8761/eureka
+      CONSUL_HOST: consul
+      CONSUL_CONFIG_FAIL_FAST: "true"
+      CONSUL_DISCOVERY_FAIL_FAST: "true"
       MOVIE_DB_URL: jdbc:postgresql://postgres:5432/movie
       MOVIE_DB_USERNAME: ${DB_USERNAME:-soa}
       MOVIE_DB_PASSWORD: ${DB_PASSWORD:-soa}
@@ -79,10 +73,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      config-server:
-        condition: service_healthy
-      eureka-server:
-        condition: service_healthy
+      consul-config:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   oscar-1: &oscar
@@ -90,8 +82,9 @@ services:
       context: ..
       dockerfile: deploy/oscar.Dockerfile
     environment:
-      CONFIG_URL: http://config:8888
-      EUREKA_URL: http://eureka:8761/eureka
+      CONSUL_HOST: consul
+      CONSUL_CONFIG_FAIL_FAST: "true"
+      CONSUL_DISCOVERY_FAIL_FAST: "true"
       OSCAR_DB_URL: jdbc:postgresql://postgres:5432/oscar
       OSCAR_DB_USERNAME: ${DB_USERNAME:-soa}
       OSCAR_DB_PASSWORD: ${DB_PASSWORD:-soa}
@@ -103,18 +96,17 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      config-server:
-        condition: service_healthy
-      eureka-server:
-        condition: service_healthy
+      consul-config:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   # environment при <<: не мерджится по-ключично — поэтому env дублируем явно.
   oscar-2:
     <<: *oscar
     environment:
-      CONFIG_URL: http://config:8888
-      EUREKA_URL: http://eureka:8761/eureka
+      CONSUL_HOST: consul
+      CONSUL_CONFIG_FAIL_FAST: "true"
+      CONSUL_DISCOVERY_FAIL_FAST: "true"
       OSCAR_DB_URL: jdbc:postgresql://postgres:5432/oscar
       OSCAR_DB_USERNAME: ${DB_USERNAME:-soa}
       OSCAR_DB_PASSWORD: ${DB_PASSWORD:-soa}
@@ -124,21 +116,6 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://localhost:8444}
       _JAVA_OPTIONS: ${OSCAR_JAVA_OPTIONS:--Xmx256m -XX:MaxMetaspaceSize=192m}
 
-  eureka-dns:
-    build: ./eureka-dns
-    environment:
-      EUREKA_URL: http://eureka:8761/eureka
-    networks:
-      default:
-      discovery:
-        aliases: [discovery-dns]
-        ipv4_address: ${DISCOVERY_DNS_ADDRESS:-10.203.253.2}
-    init: true
-    depends_on:
-      eureka-server:
-        condition: service_healthy
-    restart: unless-stopped
-
   haproxy:
     image: haproxy:3.2-alpine
     volumes:
@@ -147,7 +124,8 @@ services:
       - "${HAPROXY_STATS_PORT:-8404}:8404"
     networks: [default, discovery]
     depends_on:
-      - eureka-dns
+      consul:
+        condition: service_healthy
     restart: unless-stopped
 
   gateway:
@@ -155,18 +133,21 @@ services:
       context: ..
       dockerfile: deploy/gateway.Dockerfile
     environment:
-      EUREKA_URL: http://eureka:8761/eureka
+      CONSUL_HOST: consul
+      CONSUL_CONFIG_FAIL_FAST: "true"
+      CONSUL_DISCOVERY_FAIL_FAST: "true"
+      GATEWAY_SCHEME: https
+      CONSUL_TLS_SKIP_VERIFY: "true"
       OSCAR_URL: http://haproxy:9090/oscar
       SSL_ENABLED: "true"
-      EUREKA_INSTANCE_NON_SECURE_PORT_ENABLED: "false"
       KEYSTORE_PATH: /certs/gateway.p12
       KEYSTORE_PASSWORD: ${KEYSTORE_PASSWORD:-changeit}
       _JAVA_OPTIONS: ${GATEWAY_JAVA_OPTIONS:--Xmx320m -XX:MaxMetaspaceSize=128m}
     volumes:
       - ./certs:/certs:ro
     depends_on:
-      eureka-server:
-        condition: service_healthy
+      consul-config:
+        condition: service_completed_successfully
       haproxy:
         condition: service_started
     restart: unless-stopped
@@ -182,7 +163,8 @@ services:
       - "${GATEWAY_PORT:-8443}:8443"
     networks: [default, discovery]
     depends_on:
-      - eureka-dns
+      consul:
+        condition: service_healthy
     restart: unless-stopped
 
 networks:
@@ -194,3 +176,4 @@ networks:
 
 volumes:
   pgdata:
+  consul-data:

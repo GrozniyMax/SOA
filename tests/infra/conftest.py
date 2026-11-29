@@ -15,8 +15,7 @@ import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 GATEWAY_URL = os.environ.get("GATEWAY_URL", "https://localhost:8443")
-EUREKA_URL = os.environ.get("EUREKA_URL", "http://localhost:8761")
-CONFIG_URL = os.environ.get("CONFIG_URL", "http://localhost:8888")
+CONSUL_URL = os.environ.get("CONSUL_URL", "http://localhost:8500")
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "https://localhost:8444")
 
 
@@ -26,13 +25,8 @@ def gateway_url():
 
 
 @pytest.fixture(scope="session")
-def eureka_url():
-    return EUREKA_URL.rstrip("/")
-
-
-@pytest.fixture(scope="session")
-def config_url():
-    return CONFIG_URL.rstrip("/")
+def consul_url():
+    return CONSUL_URL.rstrip("/")
 
 
 @pytest.fixture(scope="session")
@@ -50,14 +44,14 @@ def session():
 
 
 def wait_for(url, timeout=120, poll_interval=3, session=None):
-    """Ждём, пока URL начнёт отвечать (любым кодом < 500)."""
+    """Ждём успешного ответа URL."""
     s = session or requests
     deadline = time.monotonic() + timeout
     last_error = None
     while time.monotonic() < deadline:
         try:
             resp = s.get(url, verify=False, timeout=5)
-            if resp.status_code < 500:
+            if resp.status_code == 200:
                 return resp
             last_error = f"status {resp.status_code}"
         except requests.RequestException as exc:
@@ -67,10 +61,26 @@ def wait_for(url, timeout=120, poll_interval=3, session=None):
 
 
 @pytest.fixture(scope="session")
-def stack_ready(session, eureka_url, gateway_url):
-    """Стек должен быть поднят (make up): ждём Eureka и gateway HTTPS.
-
-    Сервисы регистрируются в Eureka не мгновенно, поэтому общий таймаут ~120s.
-    """
-    wait_for(f"{eureka_url}/eureka/apps", timeout=120, session=session)
-    wait_for(gateway_url, timeout=120, session=session)
+def stack_ready(session, consul_url, gateway_url):
+    """Ждём passing-инстансы, загрузку KV и рабочие маршруты через gateway."""
+    deadline = time.monotonic() + 180
+    expected = {"movie-service": 1, "oscar-service": 2, "api-gateway": 1}
+    observed = {}
+    while time.monotonic() < deadline:
+        try:
+            for name in expected:
+                response = session.get(
+                    f"{consul_url}/v1/health/service/{name}",
+                    params={"passing": "true"}, timeout=5,
+                )
+                response.raise_for_status()
+                observed[name] = len(response.json())
+            if all(observed[name] >= count for name, count in expected.items()):
+                break
+        except requests.RequestException:
+            pass
+        time.sleep(2)
+    else:
+        pytest.fail(f"Нет здоровых экземпляров Consul за 180s: {observed}")
+    for path in ("/movie-service/movies/genres", "/oscar/operators/losers"):
+        wait_for(f"{gateway_url}{path}", timeout=120, session=session)
