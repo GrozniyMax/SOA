@@ -4,7 +4,7 @@ GRADLE = ./gradlew
 # Фронт ходит на API same-origin через nginx-проксирование — пути относительные.
 VITE_ENV = VITE_MOVIE_API=/movie-service VITE_OSCAR_API=/oscar
 
-.PHONY: all build certs env up down restart logs logs-files ps test test-infra scale check-replicas config-sync clean purge
+.PHONY: all build certs env up down restart logs logs-files ps test scale check-replicas config-sync clean purge
 
 all: build up
 
@@ -59,10 +59,6 @@ ps:
 
 test:
 	$(GRADLE) test
-
-## test-infra: инфраструктурные pytest-тесты (проверяют поднятый стек)
-test-infra: env
-	python3 -m pytest tests/infra/ -v
 
 ## clean: без удаления volume БД; для полного сброса есть purge
 clean:

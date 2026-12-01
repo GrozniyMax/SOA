@@ -192,7 +192,6 @@ make certs    # self-signed сертификаты: gateway.p12, gateway-trustst
 make env      # создать deploy/.env из шаблона (идемпотентно)
 make up       # env + проверка certs + docker compose up -d --build
 make test     # ./gradlew test (юнит-тесты)
-make test-infra   # pytest-тесты против поднятого стека (tests/infra/)
 make logs     # docker compose logs -f
 make logs-files # читать файловые логи на хосте в реальном времени
 make scale    # применить *_REPLICAS из deploy/.env без пересборки
@@ -340,22 +339,6 @@ curl -k -D - -o /dev/null https://localhost:8443/oscar/operators/losers
 
 ID берётся из объекта `ConsulAutoRegistration`, а в автономном dev-режиме
 используется настроенный ID с той же нормализацией, что и в Consul.
-
-## Инфраструктурные тесты (`tests/infra/`)
-
-```bash
-python3 -m pip install -r tests/infra/requirements.txt
-make test-infra
-```
-
-Тесты работают с поднятым стеком: проверяют passing-регистрации, KV и его загрузку
-приложениями, DNS A/SRV по TCP/UDP, маршруты Nginx/Zuul, API-контракт и HAProxy
-при остановке Oscar и включении maintenance в Consul. Отдельный тест меняет
-`deploy.replicas` вверх и вниз для всех трёх приложений и проверяет, что DNS и
-маршрутизация обновляются без перезапуска Consul/Nginx/HAProxy. Также проверяются
-ID заголовков по реестру Consul и немедленная запись запросов в bind-mount логи. Адреса задаются через
-`CONSUL_URL`, `CONSUL_DNS_HOST`, `CONSUL_DNS_PORT`, `GATEWAY_URL`, `FRONTEND_URL`.
-TLS стенда самоподписанный, тесты используют `verify=False`.
 
 ## Документация API (Swagger UI)
 

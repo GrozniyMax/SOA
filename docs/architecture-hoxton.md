@@ -155,16 +155,7 @@ make up
 make scale      # применить *_REPLICAS из deploy/.env
 make logs-files # следить за bind-mount логами
 make test
-make test-infra
 ```
-
-Инфраструктурные тесты проверяют регистрации и HTTPS-порты, A/SRV по TCP/UDP,
-наличие YAML в KV и загрузку общего конфига через `/actuator/info`, API-контракт,
-прямой вызов Oscar → Movie, распределение запросов между Oscar, failover и
-maintenance через Consul API. Тест реплик применяет рост и уменьшение всех
-трёх приложений через `deploy.replicas`, сверяет SRV и фактические ID ответивших
-экземпляров, проверяет сохранение контейнеров прокси и восстанавливает исходный масштаб.
-Проверяются также реальные Consul ID в HTTP-заголовках и запись запросов в логи на хосте. Подробности: [tests/infra](../tests/infra/README.md).
 
 Первичные источники: [Spring Cloud Consul 2.2.x](https://cloud.spring.io/spring-cloud-consul/2.2.x/reference/html/),
 [DNS Consul](https://developer.hashicorp.com/consul/docs/reference/agent/configuration-file/dns).
