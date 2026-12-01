@@ -1,6 +1,21 @@
 # Общий конфиг из Consul KV: config/application/data.
 server:
   shutdown: graceful
+  tomcat:
+    accesslog:
+      enabled: true
+      directory: /logs
+      prefix: access-${HOSTNAME}
+      pattern: '%t "%r" %s %b %D'
+      buffered: false
+      max-days: 7
+
+logging:
+  file:
+    name: /logs/application-${HOSTNAME}.log
+    max-size: 10MB
+    max-history: 7
+    total-size-cap: 100MB
 
 spring:
   lifecycle:
