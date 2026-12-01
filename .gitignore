@@ -1,0 +1,14 @@
+.gradle/
+build/
+.idea/
+*.iml
+__pycache__/
+.pytest_cache/
+.nessy-session
+
+# env-файлы с реальными значениями — не коммитим, только .env.example
+**/.env
+**/certs/
+
+# Локальные bind-mount логи контейнеров
+deploy/logs/

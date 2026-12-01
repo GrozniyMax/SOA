@@ -1,0 +1,5 @@
+# Dev использует локальный H2 и запускается без внешней инфраструктуры.
+spring:
+  cloud:
+    consul:
+      enabled: ${CONSUL_ENABLED:false}

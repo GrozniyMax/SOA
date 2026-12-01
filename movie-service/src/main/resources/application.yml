@@ -1,0 +1,33 @@
+# spring.application.name перенесён в bootstrap.yml (bootstrap-контекст Boot 2.3).
+spring:
+  datasource:
+    url: ${MOVIE_DB_URL:jdbc:postgresql://localhost:5432/movie}
+    username: ${MOVIE_DB_USERNAME:movie}
+    password: ${MOVIE_DB_PASSWORD:movie}
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    open-in-view: false
+  cloud:
+    consul:
+      discovery:
+        instance-id: ${spring.application.name}-${INSTANCE_ID:${HOSTNAME:${spring.cloud.client.hostname}}}-${server.port}
+        prefer-ip-address: true
+        query-passing: true
+        fail-fast: ${CONSUL_DISCOVERY_FAIL_FAST:false}
+        health-check-path: ${server.servlet.context-path}/actuator/health
+        health-check-headers:
+          X-Consul-Check-Instance:
+            - ${spring.cloud.consul.discovery.instance-id}
+        health-check-interval: 5s
+        health-check-timeout: 3s
+        health-check-critical-timeout: 2m
+
+server:
+  # Env-плейсхолдеры позволяют запуск без Consul KV.
+  port: ${MOVIE_PORT:8080}
+  servlet:
+    context-path: /movie-service
+
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:}

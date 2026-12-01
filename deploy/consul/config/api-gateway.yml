@@ -1,0 +1,21 @@
+# config/api-gateway/data. SSL-параметры и регистрация остаются локальными.
+server:
+  port: ${SERVER_PORT:8443}
+
+zuul:
+  ignored-services: '*'
+  add-host-header: true
+  routes:
+    movie-service:
+      path: /movie-service/**
+      service-id: movie-service
+      strip-prefix: false
+    oscar-service:
+      path: /oscar/**
+      url: ${OSCAR_URL:http://haproxy:9090/oscar}
+
+movie-service:
+  ribbon:
+    ReadTimeout: 10000
+    ConnectTimeout: 3000
+    ServerListRefreshInterval: 5000

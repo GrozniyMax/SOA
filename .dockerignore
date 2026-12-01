@@ -1,0 +1,6 @@
+*
+!api-gateway/build/dist/lib/
+!movie-service/build/dist/lib/
+!oscar-service/build/dist/lib/
+!frontend/dist/
+!deploy/nginx.conf

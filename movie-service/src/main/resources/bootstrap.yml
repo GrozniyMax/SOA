@@ -1,0 +1,16 @@
+# Hoxton загружает Consul KV в bootstrap-контексте, до application.yml.
+spring:
+  application:
+    name: movie-service
+  cloud:
+    consul:
+      enabled: ${CONSUL_ENABLED:true}
+      host: ${CONSUL_HOST:localhost}
+      port: ${CONSUL_PORT:8500}
+      config:
+        enabled: ${CONSUL_CONFIG_ENABLED:true}
+        prefix: config
+        default-context: application
+        format: YAML
+        data-key: data
+        fail-fast: ${CONSUL_CONFIG_FAIL_FAST:false}
