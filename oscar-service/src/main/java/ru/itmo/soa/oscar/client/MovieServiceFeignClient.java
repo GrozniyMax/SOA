@@ -10,7 +10,7 @@ import ru.itmo.soa.movie.dto.MovieSearchRequest;
 import ru.itmo.soa.oscar.config.MovieFeignConfiguration;
 
 @FeignClient(
-        name = "movie-service",
+        name = "mule-esb",
         url = "${movie.service.url}",
         path = "${movie.service.path}",
         configuration = MovieFeignConfiguration.class)

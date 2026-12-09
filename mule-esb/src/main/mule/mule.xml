@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+    <configuration-properties file="mule-app.properties"/>
+
+    <http:listener-config name="Mule_Listener">
+        <http:listener-connection host="0.0.0.0" port="${http.port}"/>
+    </http:listener-config>
+    <http:request-config name="Consul_Request" responseTimeout="5000">
+        <http:request-connection host="${consul.host}" port="${consul.port}"/>
+    </http:request-config>
+
+    <flow name="movie-rest-api">
+        <http:listener config-ref="Mule_Listener" path="/movie-service/*"
+                       allowedMethods="GET,POST,PUT,DELETE">
+            <http:response statusCode="#[vars.responseStatus default 200]">
+                <http:headers><![CDATA[#[if (vars.location default null) != null then {Location: vars.location} else {}]]]></http:headers>
+            </http:response>
+        </http:listener>
+        <set-variable variableName="routePrefix" value="movie-service"/>
+        <flow-ref name="rest-to-soap"/>
+        <logger level="INFO" message="#['REST-to-SOAP method=' ++ vars.requestMethod ++ ' path=' ++ vars.requestPath ++ ' status=' ++ (vars.responseStatus as String)]"/>
+        <set-payload value="#[vars.responseBody]" mimeType="application/json"/>
+    </flow>
+
+    <flow name="oscar-rest-api">
+        <http:listener config-ref="Mule_Listener" path="/oscar/*"
+                       allowedMethods="GET,POST,PUT,DELETE">
+            <http:response statusCode="#[vars.responseStatus default 200]">
+                <http:headers><![CDATA[#[if (vars.location default null) != null then {Location: vars.location} else {}]]]></http:headers>
+            </http:response>
+        </http:listener>
+        <set-variable variableName="routePrefix" value="oscar"/>
+        <flow-ref name="rest-to-soap"/>
+        <logger level="INFO" message="#['Oscar REST-to-SOAP method=' ++ vars.requestMethod ++ ' path=' ++ vars.requestPath ++ ' status=' ++ (vars.responseStatus as String)]"/>
+        <set-payload value="#[vars.responseBody]" mimeType="application/json"/>
+    </flow>
+
+    <flow name="mule-health">
+        <http:listener config-ref="Mule_Listener" path="/health" allowedMethods="GET"/>
+        <set-payload value="#[{status: 'UP'}]" mimeType="application/json"/>
+    </flow>
+
+    <sub-flow name="rest-to-soap">
+        <set-variable variableName="requestMethod" value="#[attributes.method]"/>
+        <set-variable variableName="requestPath"
+                      value="#[attributes.requestPath replace ('/' ++ vars.routePrefix) with '']"/>
+        <set-variable variableName="requestPathParts" value="#[vars.requestPath splitBy '/']"/>
+        <set-variable variableName="requestQuery" value="#[write(attributes.queryParams, 'application/json')]"/>
+        <set-variable variableName="requestBody" value="#[payload as String {encoding: 'UTF-8'}]"/>
+        <set-variable variableName="contentType" value="#[attributes.headers['content-type'] default attributes.headers['Content-Type'] default '']"/>
+        <set-variable variableName="accept" value="#[attributes.headers.accept default attributes.headers.Accept default '*/*']"/>
+        <set-variable variableName="soapOperation" value="#[
+            if (vars.requestPath == '/movies' and vars.requestMethod == 'POST') 'addMovie'
+            else if (vars.requestPath == '/movies/search' and vars.requestMethod == 'POST') 'searchMovies'
+            else if (vars.requestPath == '/movies/directors/humiliate' and vars.requestMethod == 'POST') 'humiliateDirectors'
+            else if (vars.requestPath == '/movies/by-max-tagline' and vars.requestMethod == 'GET') 'getMovieWithMaxTagline'
+            else if (vars.requestPath == '/movies/by-directors-greater-than' and vars.requestMethod == 'GET') 'getMoviesByDirectorGreaterThan'
+            else if (vars.requestPath == '/movies/genres' and vars.requestMethod == 'GET') 'getUniqueGenres'
+            else if (sizeOf(vars.requestPathParts) == 3 and vars.requestPathParts[1] == 'movies' and vars.requestMethod == 'GET') 'getMovieById'
+            else if (sizeOf(vars.requestPathParts) == 3 and vars.requestPathParts[1] == 'movies' and vars.requestMethod == 'PUT') 'updateMovie'
+            else if (sizeOf(vars.requestPathParts) == 3 and vars.requestPathParts[1] == 'movies' and vars.requestMethod == 'DELETE') 'deleteMovie'
+            else if (vars.requestPath startsWith '/movies') 'methodNotAllowed'
+            else 'notFound'
+        ]"/>
+        <set-variable variableName="pathParameter" value="#[if (vars.soapOperation == 'getMovieById' or vars.soapOperation == 'updateMovie' or vars.soapOperation == 'deleteMovie') vars.requestPathParts[2] else '']"/>
+        <http:request config-ref="Consul_Request" method="GET"
+                      path="/v1/health/service/movie-service">
+            <http:query-params><![CDATA[#[{passing: 'true'}]]]></http:query-params>
+        </http:request>
+        <set-variable variableName="movieInstances" value="#[read(payload as String, 'application/json')]"/>
+        <choice>
+            <when expression="#[isEmpty(vars.movieInstances)]">
+                <set-variable variableName="responseStatus" value="#[503]"/>
+                <set-variable variableName="location" value="#[null]"/>
+                <set-variable variableName="responseBody" value="#[{status: 503, message: 'movie SOAP service is unavailable'}]"/>
+            </when>
+            <otherwise>
+                <set-variable variableName="movieIndex" value="#[floor(random() * sizeOf(vars.movieInstances))]"/>
+                <set-variable variableName="movieInstance" value="#[vars.movieInstances[vars.movieIndex]]"/>
+                <set-variable variableName="movieAddress"
+                              value="#[vars.movieInstance.Service.Address default vars.movieInstance.Node.Address]"/>
+                <set-variable variableName="movieSoapUrl"
+                              value="#['http://' ++ vars.movieAddress ++ ':' ++ (vars.movieInstance.Service.Port as String) ++ '/movie-service/ws']"/>
+                <ee:transform>
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output text/plain
+---
+'<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:mov="urn:ru.itmo.soa.movie"><soapenv:Header/><soapenv:Body><mov:' ++ vars.soapOperation ++ '><mov:contentTypeBase64>' ++ toBase64(vars.contentType as Binary {encoding: "UTF-8"}) ++ '</mov:contentTypeBase64><mov:acceptBase64>' ++ toBase64(vars.accept as Binary {encoding: "UTF-8"}) ++ '</mov:acceptBase64><mov:pathParameterBase64>' ++ toBase64(vars.pathParameter as Binary {encoding: "UTF-8"}) ++ '</mov:pathParameterBase64><mov:queryBase64>' ++ toBase64(vars.requestQuery as Binary {encoding: "UTF-8"}) ++ '</mov:queryBase64><mov:bodyBase64>' ++ toBase64(vars.requestBody as Binary {encoding: "UTF-8"}) ++ '</mov:bodyBase64></mov:' ++ vars.soapOperation ++ '></soapenv:Body></soapenv:Envelope>' ]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+                <http:request config-ref="Consul_Request" method="POST" url="#[vars.movieSoapUrl]"
+                              responseTimeout="30000">
+                    <http:headers><![CDATA[#[{'Content-Type': 'text/xml; charset=UTF-8', 'SOAPAction': 'urn:ru.itmo.soa.movie/' ++ vars.soapOperation}]]]></http:headers>
+                </http:request>
+                <ee:transform>
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+ns soap http://schemas.xmlsoap.org/soap/envelope/
+ns mov urn:ru.itmo.soa.movie
+var envelope = read(payload as String, 'application/xml')
+var result = envelope.soap#Envelope.soap#Body.*[0]
+var status = result.mov#status as Number
+var body = fromBase64(result.mov#bodyBase64 as String) as String {encoding: 'UTF-8'}
+---
+{
+  status: status,
+  location: (result.mov#location as String) if (!isEmpty(result.mov#location as String)),
+  body: if (isEmpty(body)) "" else read(body, 'application/json')
+} ]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+                <set-variable variableName="responseStatus" value="#[payload.status]"/>
+                <set-variable variableName="location" value="#[payload.location default null]"/>
+                <set-variable variableName="responseBody" value="#[payload.body]"/>
+            </otherwise>
+        </choice>
+    </sub-flow>
+</mule>

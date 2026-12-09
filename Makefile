@@ -4,7 +4,7 @@ GRADLE = ./gradlew
 # Фронт ходит на API same-origin через nginx-проксирование — пути относительные.
 VITE_ENV = VITE_MOVIE_API=/movie-service VITE_OSCAR_API=/oscar
 
-.PHONY: all build certs env up down restart logs logs-files ps test scale check-replicas config-sync clean purge
+.PHONY: all build certs env up down restart logs logs-files ps test test-python test-integration scale check-replicas config-sync clean purge
 
 all: build up
 
@@ -35,7 +35,7 @@ check-replicas: env
 
 ## scale: применить *_REPLICAS из deploy/.env без пересборки и перезапуска прокси
 scale: check-replicas
-	$(COMPOSE) up -d --no-deps --no-build haproxy movie oscar gateway
+	$(COMPOSE) up -d --no-deps --no-build haproxy movie mule oscar gateway
 
 ## config-sync: обновить Consul KV из deploy/consul/config/*.yml
 config-sync: env
@@ -57,8 +57,15 @@ logs-files:
 ps:
 	$(COMPOSE) ps
 
-test:
+test: test-python
 	$(GRADLE) test
+
+test-python:
+	python3 -m unittest discover -s tests/lab4 -v
+
+test-integration:
+	@test -n "$(LAB4_BASE_URL)" || (echo "Set LAB4_BASE_URL to a running Compose API" && exit 1)
+	LAB4_BASE_URL="$(LAB4_BASE_URL)" python3 -m unittest discover -s tests/lab4 -p 'test_movie_rest_adapter.py' -v
 
 ## clean: без удаления volume БД; для полного сброса есть purge
 clean:

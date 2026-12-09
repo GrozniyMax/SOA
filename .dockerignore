@@ -3,4 +3,11 @@
 !movie-service/build/dist/lib/
 !oscar-service/build/dist/lib/
 !frontend/dist/
+!deploy/
+deploy/*
 !deploy/nginx.conf
+!deploy/mule.Dockerfile
+!deploy/start-mule.sh
+!mule-esb/
+!mule-esb/**
+mule-esb/target/

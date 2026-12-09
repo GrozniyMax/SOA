@@ -1,6 +1,7 @@
 package ru.itmo.soa.movie.controller;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,6 +20,7 @@ import java.net.URI;
 
 @Validated
 @RestController
+@Profile("!soap-only")
 @RequiredArgsConstructor
 public class MoviesApiController implements MoviesApi {
 

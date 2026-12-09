@@ -16,28 +16,29 @@ BOM-ами в корневом `build.gradle.kts`. Упаковка — `appDist
 
 | Компонент | Назначение | Порт |
 |-----------|------------|------|
-| `movie-service` | CRUD и поиск Movie, context-path `/movie-service` | 8080 внутри сети |
+| `movie-service` | SOAP-сервис Movie, WSDL `/movie-service/ws/movie.wsdl` | 8080 внутри сети |
+| `mule` (по умолчанию ×2) | REST-адаптер, SOAP-клиент, Consul Discovery | 8082 внутри сети |
 | `oscar-service` (по умолчанию ×2) | Операции с Оскарами, Feign-клиент Movie, context-path `/oscar` | 8081 внутри сети |
 | `api-gateway` | Zuul Proxy, Ribbon и Consul Discovery | 8443 HTTPS внутри сети |
 | `consul` | Реестр, HTTP health-check, DNS, KV и UI | 8500 HTTP, 8600 TCP/UDP |
 | `log-init` | Подготовка каталогов bind-mount логов и прав HAProxy | — |
 | `consul-config` | Одноразовая загрузка YAML в KV перед запуском приложений | — |
-| `haproxy` | Round-robin по экземплярам Oscar из Consul DNS | 9090 внутри сети, stats 8404 |
+| `haproxy` | Балансировка Oscar и маршрутизация вызовов Movie к Mule через Consul DNS | 9090 внутри сети, stats 8404 |
 | `frontend` | Nginx: SPA, HTTPS и балансировка экземпляров gateway | 8444 SPA, 8443 API |
 
 ```text
-Клиенты → Nginx HTTPS :8444 / :8443 → Gateway (Zuul) HTTPS :8443
-                                      ├─ /movie-service/** → Ribbon → Movie :8080
-                                      └─ /oscar/** → HAProxy :9090 → реплики Oscar :8081
-Oscar → Feign + Spring Cloud LoadBalancer → Movie
-Movie, Oscar, Gateway → Consul :8500 (регистрация, discovery, конфигурация KV)
-Nginx, HAProxy → Consul :8600 (DNS SRV и A)
+Клиент → Nginx → Gateway → HAProxy → Mule REST → SOAP Movie
+Oscar → Consul Discovery → Mule REST → SOAP Movie
+Клиент → Gateway /oscar/** → HAProxy → Oscar
+Mule, Movie, Oscar, Gateway → Consul :8500 (регистрация и discovery)
+HAProxy, Nginx → Consul :8600 (DNS SRV и A)
 ```
 
-Gateway использует service-id `movie-service` в нижнем регистре, как в Consul.
-Oscar выбирает Movie через Spring Cloud LoadBalancer и Consul HTTP API, без
-обхода через gateway. `query-passing: true` исключает нездоровые экземпляры.
-Для локального вызова можно задать `MOVIE_SERVICE_URL` и `MOVIE_SERVICE_PATH`.
+HAProxy направляет REST-запросы Movie из Gateway в Mule, а Oscar находит
+`mule-esb` через Consul Discovery. Mule регистрирует каждую реплику в Consul и
+для каждого вызова выбирает здоровую Movie-реплику через Consul HTTP API.
+Публичные запросы `/oscar/**` по-прежнему идут к Oscar.
+Старый REST-контракт Movie доступен через Mule по `/movie-service/**`.
 
 ## Consul DNS
 
@@ -48,6 +49,9 @@ maintenance. TTL записей и время обновления DNS в про
 - Nginx получает gateway через SRV `_api-gateway._tcp.service.consul`.
 - HAProxy получает Oscar через SRV `_oscar-service._tcp.service.consul`;
   каждая реплика имеет свой IP и общий внутренний порт 8081.
+- HAProxy направляет `/movie-service/**` и внутренние вызовы
+  `/oscar/movies/**` к Mule через SRV `_mule-esb._tcp.service.consul`; остальные
+  `/oscar/**` запросы идут к Oscar.
 - A-записи доступны по `<имя-сервиса>.service.consul`.
 - Consul имеет фиксированный адрес в изолированной сети `discovery`;
   прокси используют его alias `discovery-dns:8600`. Адрес сохраняется при
@@ -133,8 +137,9 @@ Per-instance: `MOVIE_PORT`, `OSCAR_PORT`, `INSTANCE_ID`, `MOVIE_DB_*`,
 ## API и эндпоинты
 
 Спецификации: `openapi/movie-service.yaml`, `openapi/oscar-service.yaml`.
-Через gateway к movie-service: `https://localhost:8443/movie-service/...`,
-к oscar-service: `https://localhost:8443/oscar/...`.
+Прежний REST-контракт доступен через Mule: `https://localhost:8443/movie-service/...`.
+WSDL SOAP-сервиса: `https://localhost:8443/movie-service/ws/movie.wsdl`.
+К Oscar через gateway: `https://localhost:8443/oscar/...`.
 
 **movie-service** (context-path `/movie-service`):
 - `POST /movies` — создать фильм (201 + Location)
@@ -160,7 +165,7 @@ Per-instance: `MOVIE_PORT`, `OSCAR_PORT`, `INSTANCE_ID`, `MOVIE_DB_*`,
 ```
 api/          # сгенерированные из OpenAPI интерфейсы (*Api)
 dto/          # сгенерированные DTO (javax Bean Validation)
-controller/   # @RestController implements *Api; mapper/ (DTO↔domain)
+controller/   # Movie application adapter invoked by SOAP dispatcher; mapper/ (DTO↔domain)
 domain/       # чистая доменная модель (immutable-классы/enum), без зависимостей
 repository/
   entity/     # JPA-сущности (Hibernate 5)
@@ -168,7 +173,7 @@ repository/
   dao/        # DAO-интерфейс (только домен) + реализация
   mapper/     # MapStruct (entity↔domain)
 service/      # бизнес-логика; принимает/возвращает домен, работает только через DAO
-client/       # (oscar-service) Feign-клиент к movie-service
+client/       # (oscar-service) Feign-клиент к Mule REST-адаптеру
 config/       # @ConfigurationProperties, конфигурация Feign, сидер данных
 exception/    # глобальный @RestControllerAdvice → ApiError
 ```
@@ -191,7 +196,9 @@ make build    # appDist трёх Java-модулей (classpath-дистрибу
 make certs    # self-signed сертификаты: gateway.p12, gateway-truststore.p12, frontend.crt/.key
 make env      # создать deploy/.env из шаблона (идемпотентно)
 make up       # env + проверка certs + docker compose up -d --build
-make test     # ./gradlew test (юнит-тесты)
+make test     # Python contract/integration tests + ./gradlew test
+make test-python # Python contract tests; live API tests включаются через LAB4_BASE_URL
+make test-integration LAB4_BASE_URL=https://localhost:8443 # API tests against running Compose
 make logs     # docker compose logs -f
 make logs-files # читать файловые логи на хосте в реальном времени
 make scale    # применить *_REPLICAS из deploy/.env без пересборки
@@ -202,8 +209,10 @@ make purge    # ДЕСТРУКТИВНО: down -v (удалить volume БД) +
 ```
 
 `make up` поднимает `deploy/docker-compose.yml`. PostgreSQL и Consul стартуют
-первыми, затем выполняется импорт KV и запускаются приложения. Nginx и HAProxy
-обнаруживают экземпляры по мере прохождения health-check. Java-образы используют JRE 11.
+первыми, затем выполняется импорт KV и запускаются приложения. Mule строится
+как Mule Community Runtime 4.9 на Java 17, остальные Java-образы используют JRE 11.
+Mule регистрируется после ответа собственного `/health`; его health-check
+удаляет неработающие реплики из Consul и HAProxy.
 
 Точки входа после запуска:
 
@@ -220,13 +229,14 @@ make purge    # ДЕСТРУКТИВНО: down -v (удалить volume БД) +
 
 ### Изменение числа контейнеров
 
-В Compose у `movie`, `oscar`, `gateway` используется `deploy.replicas`.
+В Compose у `movie`, `mule`, `oscar`, `gateway` используется `deploy.replicas`.
 Измените `deploy/.env`:
 
 ```dotenv
 MOVIE_REPLICAS=2
 OSCAR_REPLICAS=4
 GATEWAY_REPLICAS=2
+MULE_REPLICAS=3
 ```
 
 Примените новые значения к работающему стеку:
@@ -235,7 +245,7 @@ GATEWAY_REPLICAS=2
 make scale
 ```
 
-Команда вызывает `docker compose up -d --no-deps --no-build haproxy movie oscar gateway`.
+Команда вызывает `docker compose up -d --no-deps --no-build haproxy movie mule oscar gateway`.
 Compose создаёт или удаляет нужные контейнеры. Правка файла сама по себе не
 запускает контейнеры; требуется `make scale` или `make up`. Для разового значения:
 
@@ -297,7 +307,7 @@ tail -F deploy/logs/oscar/*.log
 добавить их в уже запущенный `tail`, перезапустите просмотр. HTTP access-log
 записывается без буферизации. Application-логи ротируются по 10 MB с историей
 до 7 дней и лимитом архивов 100 MB на реплику; access-логи — ежедневно с хранением 7 дней.
-Каждый входящий запрос Movie, Oscar и Gateway также создаёт INFO-запись
+Каждый входящий запрос Movie, Oscar, Gateway и Mule также создаёт INFO-запись
 в основном `application-*.log` и консоли (`make logs`):
 
 ```text
@@ -309,6 +319,7 @@ HTTP method=POST path=/movie-service/movies/search status=200 duration_ms=4 inst
 между сервисами (например, POST Oscar → Movie). Тело и query-параметры в этой
 записи не используются. Запись появляется при завершении запроса.
 
+Логи Mule сохраняются по отдельности для каждой реплики в `deploy/logs/mule/`.
 Инфраструктурные файлы дописываются при перезапусках. Логи сохраняются после
 `make down` и исключены из Git.
 

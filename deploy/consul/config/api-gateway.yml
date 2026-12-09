@@ -6,9 +6,17 @@ zuul:
   ignored-services: '*'
   add-host-header: true
   routes:
+    movie-wsdl:
+      path: /movie-service/ws/**
+      service-id: movie-service
+      strip-prefix: false
+    movie-actuator:
+      path: /movie-service/actuator/**
+      service-id: movie-service
+      strip-prefix: false
     movie-service:
       path: /movie-service/**
-      service-id: movie-service
+      url: ${MOVIE_REST_URL:http://haproxy:9090}
       strip-prefix: false
     oscar-service:
       path: /oscar/**

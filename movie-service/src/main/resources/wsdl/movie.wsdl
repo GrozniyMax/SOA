@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                  xmlns:tns="urn:ru.itmo.soa.movie"
+                  targetNamespace="urn:ru.itmo.soa.movie"
+                  name="MovieService">
+    <wsdl:types>
+        <xsd:schema targetNamespace="urn:ru.itmo.soa.movie" elementFormDefault="qualified">
+            <xsd:complexType name="MovieRequest">
+                <xsd:sequence>
+                    <xsd:element name="contentTypeBase64" type="xsd:string"/>
+                    <xsd:element name="acceptBase64" type="xsd:string"/>
+                    <xsd:element name="pathParameterBase64" type="xsd:string"/>
+                    <xsd:element name="queryBase64" type="xsd:string"/>
+                    <xsd:element name="bodyBase64" type="xsd:string"/>
+                </xsd:sequence>
+            </xsd:complexType>
+            <xsd:complexType name="MovieResponse">
+                <xsd:sequence>
+                    <xsd:element name="status" type="xsd:int"/>
+                    <xsd:element name="location" type="xsd:string"/>
+                    <xsd:element name="bodyBase64" type="xsd:string"/>
+                </xsd:sequence>
+            </xsd:complexType>
+            <xsd:element name="addMovie" type="tns:MovieRequest"/>
+            <xsd:element name="addMovieResponse" type="tns:MovieResponse"/>
+            <xsd:element name="searchMovies" type="tns:MovieRequest"/>
+            <xsd:element name="searchMoviesResponse" type="tns:MovieResponse"/>
+            <xsd:element name="getMovieById" type="tns:MovieRequest"/>
+            <xsd:element name="getMovieByIdResponse" type="tns:MovieResponse"/>
+            <xsd:element name="updateMovie" type="tns:MovieRequest"/>
+            <xsd:element name="updateMovieResponse" type="tns:MovieResponse"/>
+            <xsd:element name="deleteMovie" type="tns:MovieRequest"/>
+            <xsd:element name="deleteMovieResponse" type="tns:MovieResponse"/>
+            <xsd:element name="getMovieWithMaxTagline" type="tns:MovieRequest"/>
+            <xsd:element name="getMovieWithMaxTaglineResponse" type="tns:MovieResponse"/>
+            <xsd:element name="getMoviesByDirectorGreaterThan" type="tns:MovieRequest"/>
+            <xsd:element name="getMoviesByDirectorGreaterThanResponse" type="tns:MovieResponse"/>
+            <xsd:element name="getUniqueGenres" type="tns:MovieRequest"/>
+            <xsd:element name="getUniqueGenresResponse" type="tns:MovieResponse"/>
+            <xsd:element name="humiliateDirectors" type="tns:MovieRequest"/>
+            <xsd:element name="humiliateDirectorsResponse" type="tns:MovieResponse"/>
+            <xsd:element name="methodNotAllowed" type="tns:MovieRequest"/>
+            <xsd:element name="methodNotAllowedResponse" type="tns:MovieResponse"/>
+            <xsd:element name="notFound" type="tns:MovieRequest"/>
+            <xsd:element name="notFoundResponse" type="tns:MovieResponse"/>
+        </xsd:schema>
+    </wsdl:types>
+    <wsdl:message name="addMovieRequest"><wsdl:part name="parameters" element="tns:addMovie"/></wsdl:message>
+    <wsdl:message name="addMovieResponse"><wsdl:part name="parameters" element="tns:addMovieResponse"/></wsdl:message>
+    <wsdl:message name="searchMoviesRequest"><wsdl:part name="parameters" element="tns:searchMovies"/></wsdl:message>
+    <wsdl:message name="searchMoviesResponse"><wsdl:part name="parameters" element="tns:searchMoviesResponse"/></wsdl:message>
+    <wsdl:message name="getMovieByIdRequest"><wsdl:part name="parameters" element="tns:getMovieById"/></wsdl:message>
+    <wsdl:message name="getMovieByIdResponse"><wsdl:part name="parameters" element="tns:getMovieByIdResponse"/></wsdl:message>
+    <wsdl:message name="updateMovieRequest"><wsdl:part name="parameters" element="tns:updateMovie"/></wsdl:message>
+    <wsdl:message name="updateMovieResponse"><wsdl:part name="parameters" element="tns:updateMovieResponse"/></wsdl:message>
+    <wsdl:message name="deleteMovieRequest"><wsdl:part name="parameters" element="tns:deleteMovie"/></wsdl:message>
+    <wsdl:message name="deleteMovieResponse"><wsdl:part name="parameters" element="tns:deleteMovieResponse"/></wsdl:message>
+    <wsdl:message name="getMovieWithMaxTaglineRequest"><wsdl:part name="parameters" element="tns:getMovieWithMaxTagline"/></wsdl:message>
+    <wsdl:message name="getMovieWithMaxTaglineResponse"><wsdl:part name="parameters" element="tns:getMovieWithMaxTaglineResponse"/></wsdl:message>
+    <wsdl:message name="getMoviesByDirectorGreaterThanRequest"><wsdl:part name="parameters" element="tns:getMoviesByDirectorGreaterThan"/></wsdl:message>
+    <wsdl:message name="getMoviesByDirectorGreaterThanResponse"><wsdl:part name="parameters" element="tns:getMoviesByDirectorGreaterThanResponse"/></wsdl:message>
+    <wsdl:message name="getUniqueGenresRequest"><wsdl:part name="parameters" element="tns:getUniqueGenres"/></wsdl:message>
+    <wsdl:message name="getUniqueGenresResponse"><wsdl:part name="parameters" element="tns:getUniqueGenresResponse"/></wsdl:message>
+    <wsdl:message name="humiliateDirectorsRequest"><wsdl:part name="parameters" element="tns:humiliateDirectors"/></wsdl:message>
+    <wsdl:message name="humiliateDirectorsResponse"><wsdl:part name="parameters" element="tns:humiliateDirectorsResponse"/></wsdl:message>
+    <wsdl:message name="methodNotAllowedRequest"><wsdl:part name="parameters" element="tns:methodNotAllowed"/></wsdl:message>
+    <wsdl:message name="methodNotAllowedResponse"><wsdl:part name="parameters" element="tns:methodNotAllowedResponse"/></wsdl:message>
+    <wsdl:message name="notFoundRequest"><wsdl:part name="parameters" element="tns:notFound"/></wsdl:message>
+    <wsdl:message name="notFoundResponse"><wsdl:part name="parameters" element="tns:notFoundResponse"/></wsdl:message>
+    <wsdl:portType name="MovieServicePortType">
+        <wsdl:operation name="addMovie"><wsdl:input message="tns:addMovieRequest"/><wsdl:output message="tns:addMovieResponse"/></wsdl:operation>
+        <wsdl:operation name="searchMovies"><wsdl:input message="tns:searchMoviesRequest"/><wsdl:output message="tns:searchMoviesResponse"/></wsdl:operation>
+        <wsdl:operation name="getMovieById"><wsdl:input message="tns:getMovieByIdRequest"/><wsdl:output message="tns:getMovieByIdResponse"/></wsdl:operation>
+        <wsdl:operation name="updateMovie"><wsdl:input message="tns:updateMovieRequest"/><wsdl:output message="tns:updateMovieResponse"/></wsdl:operation>
+        <wsdl:operation name="deleteMovie"><wsdl:input message="tns:deleteMovieRequest"/><wsdl:output message="tns:deleteMovieResponse"/></wsdl:operation>
+        <wsdl:operation name="getMovieWithMaxTagline"><wsdl:input message="tns:getMovieWithMaxTaglineRequest"/><wsdl:output message="tns:getMovieWithMaxTaglineResponse"/></wsdl:operation>
+        <wsdl:operation name="getMoviesByDirectorGreaterThan"><wsdl:input message="tns:getMoviesByDirectorGreaterThanRequest"/><wsdl:output message="tns:getMoviesByDirectorGreaterThanResponse"/></wsdl:operation>
+        <wsdl:operation name="getUniqueGenres"><wsdl:input message="tns:getUniqueGenresRequest"/><wsdl:output message="tns:getUniqueGenresResponse"/></wsdl:operation>
+        <wsdl:operation name="humiliateDirectors"><wsdl:input message="tns:humiliateDirectorsRequest"/><wsdl:output message="tns:humiliateDirectorsResponse"/></wsdl:operation>
+        <wsdl:operation name="methodNotAllowed"><wsdl:input message="tns:methodNotAllowedRequest"/><wsdl:output message="tns:methodNotAllowedResponse"/></wsdl:operation>
+        <wsdl:operation name="notFound"><wsdl:input message="tns:notFoundRequest"/><wsdl:output message="tns:notFoundResponse"/></wsdl:operation>
+    </wsdl:portType>
+    <wsdl:binding name="MovieServiceSoapBinding" type="tns:MovieServicePortType">
+        <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+        <wsdl:operation name="addMovie"><soap:operation soapAction="urn:ru.itmo.soa.movie/addMovie"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+        <wsdl:operation name="searchMovies"><soap:operation soapAction="urn:ru.itmo.soa.movie/searchMovies"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+        <wsdl:operation name="getMovieById"><soap:operation soapAction="urn:ru.itmo.soa.movie/getMovieById"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+        <wsdl:operation name="updateMovie"><soap:operation soapAction="urn:ru.itmo.soa.movie/updateMovie"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+        <wsdl:operation name="deleteMovie"><soap:operation soapAction="urn:ru.itmo.soa.movie/deleteMovie"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+        <wsdl:operation name="getMovieWithMaxTagline"><soap:operation soapAction="urn:ru.itmo.soa.movie/getMovieWithMaxTagline"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+        <wsdl:operation name="getMoviesByDirectorGreaterThan"><soap:operation soapAction="urn:ru.itmo.soa.movie/getMoviesByDirectorGreaterThan"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+        <wsdl:operation name="getUniqueGenres"><soap:operation soapAction="urn:ru.itmo.soa.movie/getUniqueGenres"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+        <wsdl:operation name="humiliateDirectors"><soap:operation soapAction="urn:ru.itmo.soa.movie/humiliateDirectors"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+        <wsdl:operation name="methodNotAllowed"><soap:operation soapAction="urn:ru.itmo.soa.movie/methodNotAllowed"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+        <wsdl:operation name="notFound"><soap:operation soapAction="urn:ru.itmo.soa.movie/notFound"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+    </wsdl:binding>
+    <wsdl:service name="MovieService">
+        <wsdl:port name="MovieServiceSoapPort" binding="tns:MovieServiceSoapBinding">
+            <soap:address location="/movie-service/ws"/>
+        </wsdl:port>
+    </wsdl:service>
+</wsdl:definitions>
