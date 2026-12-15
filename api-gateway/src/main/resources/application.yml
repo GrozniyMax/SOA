@@ -31,7 +31,7 @@ zuul:
   add-host-header: true
   routes:
     movie-service:
-      path: /movie-service/**
+      path: /movie-service/movies/**
       service-id: movie-service
       # У movie есть context-path /movie-service, поэтому префикс не срезаем (иначе 404).
       strip-prefix: false

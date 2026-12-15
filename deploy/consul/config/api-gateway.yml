@@ -15,7 +15,7 @@ zuul:
       service-id: movie-service
       strip-prefix: false
     movie-service:
-      path: /movie-service/**
+      path: /movie-service/movies/**
       url: ${MOVIE_REST_URL:http://haproxy:9090}
       strip-prefix: false
     oscar-service:
