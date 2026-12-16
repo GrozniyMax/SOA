@@ -30,7 +30,6 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.Source;
 import javax.xml.transform.dom.DOMSource;
 import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -189,17 +188,44 @@ public class MovieSoapEndpoint {
             append(document, root, "status", Integer.toString(response.status));
             append(document, root, "location", response.location == null ? "" : response.location);
             String json = response.body == null ? "" : objectMapper.writeValueAsString(response.body);
-            append(document, root, "bodyBase64", Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8)));
+            Element body = append(document, root, "body", "");
+            if (response.body != null) {
+                Object responseDto = objectMapper.convertValue(response.body, Object.class);
+                String payloadName = responsePayloadName(operation, responseDto);
+                Element payload = append(document, body, payloadName, "");
+                if (responseDto instanceof Map<?, ?>) {
+                    Map<?, ?> fields = (Map<?, ?>) responseDto;
+                    fields.forEach((key, value) -> appendValue(document, payload, String.valueOf(key), value));
+                } else {
+                    appendValue(document, payload, "value", responseDto);
+                }
+            }
             return new DOMSource(root);
         } catch (Exception e) {
             throw new IllegalStateException("Could not create SOAP response", e);
         }
     }
 
+    private String responsePayloadName(String operation, Object dto) {
+        if (dto instanceof Map<?, ?>) return "apiError";
+        if ("addMovie".equals(operation) || "getMovieById".equals(operation)
+                || "updateMovie".equals(operation) || "getMovieWithMaxTagline".equals(operation)) return "movie";
+        if ("getUniqueGenres".equals(operation)) return "genrePage";
+        if ("humiliateDirectors".equals(operation)) return "humiliationResult";
+        return "moviePage";
+    }
+
     private SoapRequestDto readRequest(Element request) {
-        return new SoapRequestDto(decode(value(request, "pathParameterBase64")),
-                decode(value(request, "queryBase64")), decode(value(request, "bodyBase64")),
-                decode(value(request, "contentTypeBase64")), decode(value(request, "acceptBase64")));
+        Element queryElement = child(request, "query");
+        Element bodyElement = child(request, "body");
+        Object queryValue = queryElement == null ? null : xmlValue(queryElement);
+        String queryJson = queryValue == null || (queryValue instanceof String && ((String) queryValue).isBlank())
+                ? "{}" : objectMapper.valueToTree(queryValue).toString();
+        Object bodyValue = bodyElement == null || !bodyElement.hasChildNodes() ? null : xmlValue(bodyElement);
+        String bodyJson = bodyValue == null || (bodyValue instanceof String && ((String) bodyValue).isBlank())
+                ? "" : objectMapper.valueToTree(bodyValue).toString();
+        return new SoapRequestDto(value(request, "pathParameter"), queryJson, bodyJson,
+                value(request, "contentType"), value(request, "accept"));
     }
 
     private <T> T read(String body, Class<T> type) {
@@ -256,19 +282,62 @@ public class MovieSoapEndpoint {
     }
 
     private String value(Element parent, String localName) {
+        Element element = child(parent, localName);
+        return element == null ? "" : element.getTextContent();
+    }
+
+    private Element child(Element parent, String localName) {
         var nodes = parent.getElementsByTagNameNS("*", localName);
-        return nodes.getLength() == 0 ? "" : nodes.item(0).getTextContent();
+        return nodes.getLength() == 0 ? null : (Element) nodes.item(0);
     }
 
-    private String decode(String encoded) {
-        return new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+    private Object xmlValue(Element element) {
+        Map<String, Object> values = new java.util.LinkedHashMap<>();
+        var nodes = element.getChildNodes();
+        boolean hasElements = false;
+        for (int i = 0; i < nodes.getLength(); i++) {
+            if (nodes.item(i) instanceof Element) {
+                Element child = (Element) nodes.item(i);
+                hasElements = true;
+                Object value = xmlValue(child);
+                Object previous = values.get(child.getLocalName());
+                if (previous == null) values.put(child.getLocalName(), value);
+                else if (previous instanceof List<?>) {
+                    java.util.ArrayList<Object> items = new java.util.ArrayList<>((List<?>) previous);
+                    items.add(value);
+                    values.put(child.getLocalName(), items);
+                } else values.put(child.getLocalName(), new java.util.ArrayList<>(List.of(previous, value)));
+            }
+        }
+        if (!hasElements) return element.getTextContent();
+        // Mule's XML writer may wrap a mapped JSON object in <root>.
+        if (values.size() == 1 && values.containsKey("root")) return values.get("root");
+        return values;
     }
 
-    private Element append(Document document, Element parent, String name, String content) {
+    private Element appendQualified(Document document, Element parent, String name, String content) {
         Element child = document.createElementNS(NAMESPACE, "mov:" + name);
         child.setTextContent(content);
         parent.appendChild(child);
         return child;
+    }
+
+    private Element append(Document document, Element parent, String name, String content) {
+        Element child = document.createElement(name);
+        child.setTextContent(content);
+        parent.appendChild(child);
+        return child;
+    }
+
+    private void appendValue(Document document, Element parent, String name, Object value) {
+        if (value instanceof Map<?, ?>) {
+            Element node = append(document, parent, name, "");
+            ((Map<?, ?>) value).forEach((key, item) -> appendValue(document, node, String.valueOf(key), item));
+        } else if (value instanceof Iterable<?>) {
+            for (Object item : (Iterable<?>) value) appendValue(document, parent, name, item);
+        } else {
+            append(document, parent, name, value == null ? "" : String.valueOf(value));
+        }
     }
 
     @FunctionalInterface

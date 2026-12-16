@@ -36,8 +36,14 @@ class Lab4ConfigurationTests(unittest.TestCase):
         self.assertIsNotNone(schema.find(f"xsd:element[@name='addMovie']", WSDL_NAMESPACES))
         self.assertIsNotNone(schema.find(f"xsd:element[@name='searchMovies']", WSDL_NAMESPACES))
         self.assertIsNotNone(schema.find(f"xsd:element[@name='humiliateDirectors']", WSDL_NAMESPACES))
-        for field in ("contentTypeBase64", "acceptBase64", "pathParameterBase64", "queryBase64", "bodyBase64"):
+        for field in ("contentType", "accept", "pathParameter", "query", "body"):
             self.assertIsNotNone(schema.find(f".//xsd:element[@name='{field}']", WSDL_NAMESPACES))
+        response_type = schema.find("xsd:complexType[@name='MovieResponse']", WSDL_NAMESPACES)
+        self.assertIsNotNone(response_type.find("xsd:sequence/xsd:element[@name='body']", WSDL_NAMESPACES))
+        self.assertNotIn("Base64", "".join(schema.itertext()))
+        self.assertEqual([], schema.findall(".//xsd:any", WSDL_NAMESPACES))
+        for model in ("Coordinates", "Person", "MovieRequestData", "MovieSearchData", "MovieDto", "MoviePage", "GenrePage", "DirectorsData", "ApiError"):
+            self.assertIsNotNone(schema.find(f"xsd:complexType[@name='{model}']", WSDL_NAMESPACES))
         self.assertIn(SOAP_NAMESPACE, wsdl.getroot().attrib["targetNamespace"])
 
     def test_soap_endpoint_and_mule_use_the_same_operation_names(self):
@@ -52,6 +58,8 @@ class Lab4ConfigurationTests(unittest.TestCase):
     def test_mule_discovers_movie_over_consul_and_logs_rest_calls(self):
         mule_config = (ROOT / "mule-esb/src/main/mule/mule.xml").read_text()
         self.assertIn("/v1/health/service/movie-service", mule_config)
+        self.assertIn("write(read(vars.requestBody, 'application/json'), 'application/xml')", mule_config)
+        self.assertNotIn("toBase64(vars.requestBody", mule_config)
         self.assertIn("vars.movieSoapUrl", mule_config)
         self.assertIn("/movie-service/ws", mule_config)
         self.assertIn("REST-to-SOAP", mule_config)

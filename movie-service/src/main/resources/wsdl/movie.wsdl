@@ -6,44 +6,56 @@
                   targetNamespace="urn:ru.itmo.soa.movie"
                   name="MovieService">
     <wsdl:types>
-        <xsd:schema targetNamespace="urn:ru.itmo.soa.movie" elementFormDefault="qualified">
-            <xsd:complexType name="MovieRequest">
-                <xsd:sequence>
-                    <xsd:element name="contentTypeBase64" type="xsd:string"/>
-                    <xsd:element name="acceptBase64" type="xsd:string"/>
-                    <xsd:element name="pathParameterBase64" type="xsd:string"/>
-                    <xsd:element name="queryBase64" type="xsd:string"/>
-                    <xsd:element name="bodyBase64" type="xsd:string"/>
-                </xsd:sequence>
-            </xsd:complexType>
-            <xsd:complexType name="MovieResponse">
-                <xsd:sequence>
-                    <xsd:element name="status" type="xsd:int"/>
-                    <xsd:element name="location" type="xsd:string"/>
-                    <xsd:element name="bodyBase64" type="xsd:string"/>
-                </xsd:sequence>
-            </xsd:complexType>
-            <xsd:element name="addMovie" type="tns:MovieRequest"/>
+        <xsd:schema targetNamespace="urn:ru.itmo.soa.movie" elementFormDefault="unqualified">
+            <xsd:simpleType name="Genre"><xsd:restriction base="xsd:string"><xsd:enumeration value="ACTION"/><xsd:enumeration value="DRAMA"/><xsd:enumeration value="ADVENTURE"/><xsd:enumeration value="FANTASY"/></xsd:restriction></xsd:simpleType>
+            <xsd:simpleType name="EyeColor"><xsd:restriction base="xsd:string"><xsd:enumeration value="GREEN"/><xsd:enumeration value="RED"/><xsd:enumeration value="BLUE"/><xsd:enumeration value="BROWN"/><xsd:enumeration value="BLACK"/></xsd:restriction></xsd:simpleType>
+            <xsd:simpleType name="HairColor"><xsd:restriction base="xsd:string"><xsd:enumeration value="GREEN"/><xsd:enumeration value="RED"/><xsd:enumeration value="BLUE"/><xsd:enumeration value="BROWN"/><xsd:enumeration value="BLACK"/><xsd:enumeration value="ORANGE"/></xsd:restriction></xsd:simpleType>
+            <xsd:simpleType name="Comparator"><xsd:restriction base="xsd:string"><xsd:enumeration value="gt"/><xsd:enumeration value="gte"/><xsd:enumeration value="lt"/><xsd:enumeration value="lte"/><xsd:enumeration value="eq"/><xsd:enumeration value="substring"/></xsd:restriction></xsd:simpleType>
+            <xsd:simpleType name="MovieFieldPath"><xsd:restriction base="xsd:string"><xsd:enumeration value="id"/><xsd:enumeration value="name"/><xsd:enumeration value="coordinates.x"/><xsd:enumeration value="coordinates.y"/><xsd:enumeration value="creationDate"/><xsd:enumeration value="oscarsCount"/><xsd:enumeration value="totalBoxOffice"/><xsd:enumeration value="tagline"/><xsd:enumeration value="genre"/><xsd:enumeration value="director.name"/><xsd:enumeration value="director.birthday"/><xsd:enumeration value="director.eyeColor"/><xsd:enumeration value="director.hairColor"/></xsd:restriction></xsd:simpleType>
+            <xsd:complexType name="Coordinates"><xsd:all><xsd:element name="x" type="xsd:int"/><xsd:element name="y" type="xsd:float"/></xsd:all></xsd:complexType>
+            <xsd:complexType name="Person"><xsd:all><xsd:element name="name" type="xsd:string"/><xsd:element name="birthday" type="xsd:date" minOccurs="0" nillable="true"/><xsd:element name="eyeColor" type="tns:EyeColor" minOccurs="0" nillable="true"/><xsd:element name="hairColor" type="tns:HairColor" minOccurs="0" nillable="true"/></xsd:all></xsd:complexType>
+            <xsd:complexType name="MovieRequestData"><xsd:all><xsd:element name="name" type="xsd:string"/><xsd:element name="coordinates" type="tns:Coordinates"/><xsd:element name="oscarsCount" type="xsd:int" minOccurs="0" nillable="true"/><xsd:element name="totalBoxOffice" type="xsd:float" minOccurs="0" nillable="true"/><xsd:element name="tagline" type="xsd:string" minOccurs="0" nillable="true"/><xsd:element name="genre" type="tns:Genre"/><xsd:element name="director" type="tns:Person"/></xsd:all></xsd:complexType>
+            <xsd:complexType name="MovieDto"><xsd:all><xsd:element name="id" type="xsd:int"/><xsd:element name="name" type="xsd:string"/><xsd:element name="coordinates" type="tns:Coordinates"/><xsd:element name="creationDate" type="xsd:date"/><xsd:element name="oscarsCount" type="xsd:int" minOccurs="0" nillable="true"/><xsd:element name="totalBoxOffice" type="xsd:float" minOccurs="0" nillable="true"/><xsd:element name="tagline" type="xsd:string" minOccurs="0" nillable="true"/><xsd:element name="genre" type="tns:Genre"/><xsd:element name="director" type="tns:Person"/></xsd:all></xsd:complexType>
+            <xsd:complexType name="MovieFilter"><xsd:all><xsd:element name="path" type="tns:MovieFieldPath"/><xsd:element name="value" type="xsd:string"/><xsd:element name="comparator" type="tns:Comparator" minOccurs="0"/></xsd:all></xsd:complexType>
+            <xsd:complexType name="MovieSearchData"><xsd:choice minOccurs="0" maxOccurs="unbounded"><xsd:element name="filters" type="tns:MovieFilter"/><xsd:element name="sort" type="xsd:string"/><xsd:element name="page" type="xsd:int"/><xsd:element name="size" type="xsd:int"/></xsd:choice></xsd:complexType>
+            <xsd:complexType name="DirectorsData"><xsd:sequence><xsd:element name="directors" type="xsd:string" minOccurs="1" maxOccurs="unbounded"/></xsd:sequence></xsd:complexType>
+            <xsd:complexType name="QueryParams"><xsd:all><xsd:element name="director" type="xsd:string" minOccurs="0"/><xsd:element name="page" type="xsd:int" minOccurs="0"/><xsd:element name="size" type="xsd:int" minOccurs="0"/></xsd:all></xsd:complexType>
+            <xsd:complexType name="QueryEnvelope"><xsd:sequence><xsd:element name="root" type="tns:QueryParams"/></xsd:sequence></xsd:complexType>
+            <xsd:complexType name="MovieBody"><xsd:sequence><xsd:element name="root" type="tns:MovieRequestData"/></xsd:sequence></xsd:complexType>
+            <xsd:complexType name="SearchBody"><xsd:sequence><xsd:element name="root" type="tns:MovieSearchData"/></xsd:sequence></xsd:complexType>
+            <xsd:complexType name="DirectorsBody"><xsd:sequence><xsd:element name="root" type="tns:DirectorsData"/></xsd:sequence></xsd:complexType>
+            <xsd:complexType name="OperationRequest"><xsd:sequence><xsd:element name="contentType" type="xsd:string" minOccurs="0" form="qualified"/><xsd:element name="accept" type="xsd:string" minOccurs="0" form="qualified"/><xsd:element name="pathParameter" type="xsd:string" minOccurs="0" form="qualified"/><xsd:element name="query" type="tns:QueryEnvelope" minOccurs="0" form="qualified"/></xsd:sequence></xsd:complexType>
+            <xsd:complexType name="MovieOperationRequest"><xsd:complexContent><xsd:extension base="tns:OperationRequest"><xsd:sequence><xsd:element name="body" type="tns:MovieBody" form="qualified"/></xsd:sequence></xsd:extension></xsd:complexContent></xsd:complexType>
+            <xsd:complexType name="SearchOperationRequest"><xsd:complexContent><xsd:extension base="tns:OperationRequest"><xsd:sequence><xsd:element name="body" type="tns:SearchBody" form="qualified"/></xsd:sequence></xsd:extension></xsd:complexContent></xsd:complexType>
+            <xsd:complexType name="DirectorsOperationRequest"><xsd:complexContent><xsd:extension base="tns:OperationRequest"><xsd:sequence><xsd:element name="body" type="tns:DirectorsBody" form="qualified"/></xsd:sequence></xsd:extension></xsd:complexContent></xsd:complexType>
+            <xsd:complexType name="ApiError"><xsd:all><xsd:element name="status" type="xsd:int" form="qualified"/><xsd:element name="message" type="xsd:string"/></xsd:all></xsd:complexType>
+            <xsd:complexType name="MoviePage"><xsd:sequence><xsd:element name="items" type="tns:MovieDto" minOccurs="0" maxOccurs="unbounded"/><xsd:element name="total" type="xsd:long"/><xsd:element name="page" type="xsd:int"/><xsd:element name="size" type="xsd:int"/></xsd:sequence></xsd:complexType>
+            <xsd:complexType name="GenrePage"><xsd:sequence><xsd:element name="items" type="tns:Genre" minOccurs="0" maxOccurs="unbounded"/><xsd:element name="total" type="xsd:long"/><xsd:element name="page" type="xsd:int"/><xsd:element name="size" type="xsd:int"/></xsd:sequence></xsd:complexType>
+            <xsd:complexType name="Humiliation"><xsd:all><xsd:element name="director" type="xsd:string"/><xsd:element name="revokedOscars" type="xsd:int"/></xsd:all></xsd:complexType>
+            <xsd:complexType name="HumiliationResult"><xsd:sequence><xsd:element name="results" type="tns:Humiliation" minOccurs="0" maxOccurs="unbounded"/></xsd:sequence></xsd:complexType>
+            <xsd:complexType name="MovieResponseBody"><xsd:choice><xsd:element name="movie" type="tns:MovieDto"/><xsd:element name="moviePage" type="tns:MoviePage"/><xsd:element name="genrePage" type="tns:GenrePage"/><xsd:element name="humiliationResult" type="tns:HumiliationResult"/><xsd:element name="apiError" type="tns:ApiError"/></xsd:choice></xsd:complexType>
+            <xsd:complexType name="MovieResponse"><xsd:sequence><xsd:element name="status" type="xsd:int" form="qualified"/><xsd:element name="location" type="xsd:string" minOccurs="0" form="qualified"/><xsd:element name="body" type="tns:MovieResponseBody" minOccurs="0" form="qualified"/></xsd:sequence></xsd:complexType>
+            <xsd:element name="addMovie" type="tns:MovieOperationRequest"/>
             <xsd:element name="addMovieResponse" type="tns:MovieResponse"/>
-            <xsd:element name="searchMovies" type="tns:MovieRequest"/>
+            <xsd:element name="searchMovies" type="tns:SearchOperationRequest"/>
             <xsd:element name="searchMoviesResponse" type="tns:MovieResponse"/>
-            <xsd:element name="getMovieById" type="tns:MovieRequest"/>
+            <xsd:element name="getMovieById" type="tns:OperationRequest"/>
             <xsd:element name="getMovieByIdResponse" type="tns:MovieResponse"/>
-            <xsd:element name="updateMovie" type="tns:MovieRequest"/>
+            <xsd:element name="updateMovie" type="tns:MovieOperationRequest"/>
             <xsd:element name="updateMovieResponse" type="tns:MovieResponse"/>
-            <xsd:element name="deleteMovie" type="tns:MovieRequest"/>
+            <xsd:element name="deleteMovie" type="tns:OperationRequest"/>
             <xsd:element name="deleteMovieResponse" type="tns:MovieResponse"/>
-            <xsd:element name="getMovieWithMaxTagline" type="tns:MovieRequest"/>
+            <xsd:element name="getMovieWithMaxTagline" type="tns:OperationRequest"/>
             <xsd:element name="getMovieWithMaxTaglineResponse" type="tns:MovieResponse"/>
-            <xsd:element name="getMoviesByDirectorGreaterThan" type="tns:MovieRequest"/>
+            <xsd:element name="getMoviesByDirectorGreaterThan" type="tns:OperationRequest"/>
             <xsd:element name="getMoviesByDirectorGreaterThanResponse" type="tns:MovieResponse"/>
-            <xsd:element name="getUniqueGenres" type="tns:MovieRequest"/>
+            <xsd:element name="getUniqueGenres" type="tns:OperationRequest"/>
             <xsd:element name="getUniqueGenresResponse" type="tns:MovieResponse"/>
-            <xsd:element name="humiliateDirectors" type="tns:MovieRequest"/>
+            <xsd:element name="humiliateDirectors" type="tns:DirectorsOperationRequest"/>
             <xsd:element name="humiliateDirectorsResponse" type="tns:MovieResponse"/>
-            <xsd:element name="methodNotAllowed" type="tns:MovieRequest"/>
+            <xsd:element name="methodNotAllowed" type="tns:OperationRequest"/>
             <xsd:element name="methodNotAllowedResponse" type="tns:MovieResponse"/>
-            <xsd:element name="notFound" type="tns:MovieRequest"/>
+            <xsd:element name="notFound" type="tns:OperationRequest"/>
             <xsd:element name="notFoundResponse" type="tns:MovieResponse"/>
         </xsd:schema>
     </wsdl:types>
