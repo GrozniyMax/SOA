@@ -4,7 +4,13 @@ plugins {
     id("org.openapi.generator") version "7.10.0"
 }
 
+val jaxbCodegen by configurations.creating
+val soapSchemaFile = layout.buildDirectory.file("generated/soap/movie.xsd")
+val soapDtoSources = layout.buildDirectory.dir("generated/soap-java")
+
 dependencies {
+    jaxbCodegen("org.glassfish.jaxb:jaxb-xjc:2.3.8")
+    implementation("org.glassfish.jaxb:jaxb-runtime:2.3.8")
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-web-services")
     implementation("org.springframework.boot:spring-boot-starter-validation")
@@ -54,12 +60,42 @@ openApiGenerate {
     ))
 }
 
+val extractSoapSchema by tasks.registering {
+    val wsdlFile = layout.projectDirectory.file("src/main/resources/wsdl/movie.wsdl")
+    outputs.file(soapSchemaFile)
+    doLast {
+        val document = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder().parse(wsdlFile.asFile)
+        val schemaNode = document.getElementsByTagNameNS("http://www.w3.org/2001/XMLSchema", "schema").item(0)
+        require(schemaNode != null) { "WSDL has no embedded XML Schema" }
+        val schema = schemaNode as org.w3c.dom.Element
+        val targetNamespace = schema.getAttribute("targetNamespace")
+        schema.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:xsd", "http://www.w3.org/2001/XMLSchema")
+        schema.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:tns", targetNamespace)
+        val output = soapSchemaFile.get().asFile
+        output.parentFile.mkdirs()
+        val transformer = javax.xml.transform.TransformerFactory.newInstance().newTransformer()
+        transformer.transform(javax.xml.transform.dom.DOMSource(schema), javax.xml.transform.stream.StreamResult(output))
+    }
+}
+
+val generateSoapDtos by tasks.registering(JavaExec::class) {
+    dependsOn(extractSoapSchema)
+    classpath = jaxbCodegen
+    mainClass.set("com.sun.tools.xjc.XJCFacade")
+    doFirst { soapDtoSources.get().asFile.mkdirs() }
+    args("-d", soapDtoSources.get().asFile.absolutePath,
+         "-p", "ru.itmo.soa.movie.soap.dto", soapSchemaFile.get().asFile.absolutePath)
+    outputs.dir(soapDtoSources)
+}
+
 sourceSets {
     main {
         java.srcDir("$buildDir/generated/src/main/java")
+        java.srcDir(soapDtoSources)
     }
 }
 
 tasks.named("compileJava") {
-    dependsOn("openApiGenerate")
+    dependsOn("openApiGenerate", generateSoapDtos)
 }
